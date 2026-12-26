@@ -63,7 +63,7 @@ export function importSalaries(text) {
 
 export const nameKey = (n) => n.toLowerCase().normalize('NFD').replace(/[^a-z ]/g, '').replace(/ (jr|sr|ii|iii|iv|v)$/, '').replace(/ /g, '');
 const TEAM = { JAC: 'JAX', LA: 'LAR', WSH: 'WAS', ARZ: 'ARI', BLT: 'BAL', CLV: 'CLE', HST: 'HOU', LVR: 'LV', GBP: 'GB', KCC: 'KC', NEP: 'NE', NOS: 'NO', SFO: 'SF', TBB: 'TB' };
-const teamKey = (t) => { const x = (t ?? '').toUpperCase().replace(/^VS\.? /, '').replace(/[^A-Z]/g, ''); return TEAM[x] ?? x; };
+export const teamKey = (t) => { const x = (t ?? '').toUpperCase().replace(/^VS\.? /, '').replace(/[^A-Z]/g, ''); return TEAM[x] ?? x; };
 const COLS = {
   id: ['id', 'playerid', 'dkid', 'fdid'], name: ['name', 'player', 'playername', 'nickname'], first: ['firstname'], last: ['lastname'],
   team: ['team', 'tm', 'teamabbrev'], opp: ['opp', 'opponent'], pos: ['position', 'pos'], salary: ['salary'], site: ['site'], status: ['injurystatus', 'injury', 'status', 'inj'],
@@ -115,9 +115,10 @@ export function importProjections(text, players) {
     const p = find(r);
     if (!p) { missed.push(r.name || r.id || r.team); continue; }
     const v = extras(r, form);
-    if (r.status != null && OUT.has(p.status) && !OUT.has(r.status)) v.out = false; // cleared to play since the last import
+    if (OUT.has(p.news)) Object.assign(v, { status: p.news, out: p.out }); // the news monitor knows more than the file
+    else if (r.status != null && OUT.has(p.status) && !OUT.has(r.status)) v.out = false; // cleared to play since the last import
     for (const k of ['proj', 'floor', 'ceil', 'own']) if (r[k] != null) v[k] = r[k];
-    if (v.proj != null) { v.floor ??= null; v.ceil ??= null; } // old ranges no longer fit a new projection
+    if (v.proj != null) { v.floor ??= null; v.ceil ??= null; v.boost = null; } // old ranges no longer fit a new projection
     patch.set(p.id, v);
   }
   return { players: players.map((p) => (patch.has(p.id) ? { ...p, ...patch.get(p.id) } : p)), matched: patch.size, missed };
@@ -153,8 +154,8 @@ export function carryOver(from, to) {
     if (!o) return p;
     n++;
     if (o.salary === p.salary) ids.set(o.id, p.id);
-    const { proj, floor, ceil, own, alts, total, implied, lock, minExp, maxExp } = o;
-    return { ...p, proj, floor, ceil, own, alts, total, implied, lock, minExp, maxExp, status: o.status || p.status, out: o.out || p.out };
+    const { proj, floor, ceil, own, alts, total, implied, lock, minExp, maxExp, news, newsOut, boost } = o;
+    return { ...p, proj, floor, ceil, own, alts, total, implied, lock, minExp, maxExp, news, newsOut, boost, status: o.status || p.status, out: o.out || p.out };
   });
   return { players, matched: n, ids };
 }

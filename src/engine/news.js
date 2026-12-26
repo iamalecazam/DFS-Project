@@ -1,0 +1,34 @@
+// Applies player news (written by a scheduled monitor) to a slate, and works out who picks up the lost work.
+import { OUT, nameKey, teamKey } from './csv.js';
+
+const CODE = { OUT: 'O', DOUBTFUL: 'D', QUESTIONABLE: 'Q', IR: 'IR', SUSPENDED: 'SUSP', PUP: 'PUP', ACTIVE: '' };
+export const MAX_AGE = 3 * 864e5; // older news could be about last week's games
+export const isFresh = (news, now = Date.now()) => !!news && now - Date.parse(news.checkedAt) < MAX_AGE;
+const find = (players, name, team) => players.find((p) => nameKey(p.name) === nameKey(name ?? '') && teamKey(p.team) === teamKey(team));
+
+// Each status change is applied once, so a player the user puts back in stays in until their status changes again.
+export function applyNews(players, items) {
+  const patch = new Map();
+  for (const it of items) {
+    const code = CODE[it.status], p = code === undefined ? null : find(players, it.name, it.team);
+    if (!p || p.news === code) continue;
+    const out = OUT.has(code), was = OUT.has(p.news);
+    patch.set(p.id, { news: code, status: code, ...(out ? { out: true, lock: false, newsOut: !p.out || !!p.newsOut } : was ? { out: false, newsOut: false } : {}) });
+  }
+  return patch.size ? players.map((p) => (patch.has(p.id) ? { ...p, ...patch.get(p.id) } : p)) : players;
+}
+
+// How much of a missing player's projection moves to the first and second player behind them.
+// Rules of thumb, not fitted to data. A backup QB is instead set to 75% of the starter.
+const SHARE = { RB: [0.55, 0.15], TE: [0.5, 0], WR: [0.25, 0.2] };
+export function boosts(players, item) {
+  const p = find(players, item.name, item.team);
+  if (!p?.newsOut || !p.out || p.proj < 5) return []; // already out in the projections file means it was accounted for there
+  return (item.next ?? []).slice(0, 2).flatMap((name, i) => {
+    const q = find(players, name, item.team);
+    if (!q || q.out || q.id === p.id) return [];
+    const base = q.boost?.from ?? q.proj;
+    const to = +(p.pos === 'QB' ? (i ? 0 : p.proj * 0.75) : Math.min(p.proj * 0.9, base + p.proj * (SHARE[p.pos]?.[i] ?? 0))).toFixed(1);
+    return to - base >= 1 ? [{ id: q.id, name: q.name, from: base, to, used: !!q.boost }] : [];
+  });
+}

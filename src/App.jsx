@@ -4,15 +4,17 @@ import { derive } from './engine/stats.js';
 import { sampleSlate } from './engine/sample.js';
 import { importSlate, importProjections, carryOver, withIds, exportUpload } from './engine/csv.js';
 import { bookmark } from './bookmarklet.js';
-import { loadState, saveState, runJob, cancelJob, saveFile } from './lib.js';
+import { applyNews, isFresh } from './engine/news.js';
+import { watchNews, loadState, saveState, runJob, cancelJob, saveFile } from './lib.js';
 import Settings from './Settings.jsx';
+import News from './News.jsx';
 import Pool from './Pool.jsx';
 import Lineups from './Lineups.jsx';
 import Exposure from './Exposure.jsx';
 import Sim from './Sim.jsx';
 import Optimals from './Optimals.jsx';
 
-const TABS = [['players', 'Players'], ['lineups', 'Lineups'], ['exposure', 'Exposure'], ['optimals', 'Optimals'], ['sim', 'Sim']];
+const TABS = [['players', 'Players'], ['news', 'News'], ['lineups', 'Lineups'], ['exposure', 'Exposure'], ['optimals', 'Optimals'], ['sim', 'Sim']];
 const START = { theme: 'dark', siteKey: 'dk', type: 'classic', mode: 'gpp', slates: {}, settings: {}, builds: {}, optimals: {} };
 
 export function Seg({ label, options, value, onChange }) {
@@ -59,6 +61,16 @@ export default function App() {
     return { slates: { ...o.slates, [slateKey]: { ...cur, name: cur?.name ?? null, players: next(cur?.players ?? sample) } } };
   });
   const patchPlayer = (id, patch) => setPlayers((ps) => ps.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+  const [news, setNews] = useState({ data: null, state: 'loading' });
+  useEffect(() => watchNews((data, state) => setNews((o) => ({ data: data ?? o.data, state }))), []);
+  useEffect(() => { // only real slates: the sample's players are invented
+    if (!slate?.name || !isFresh(news.data)) return;
+    const next = applyNews(slate.players, news.data.items ?? []);
+    if (next !== slate.players) setPlayers(() => next);
+  }, [news.data, slate]);
+  const gone = [...new Set(lineups.flatMap((l) => l.ids))].map((id) => byId.get(id)).filter((p) => p?.newsOut && p.out);
+  const hit = lineups.filter((l) => l.ids.some((id) => gone.some((p) => p.id === id))).length;
+  const alerts = players.filter((p) => p.newsOut && p.out && p.proj >= 5).length;
   const setBuild = (b) => set((o) => ({ builds: { ...o.builds, [buildKey]: b } }));
 
   const start = async (name, kind, args, done) => {
@@ -126,7 +138,7 @@ export default function App() {
   return (
     <>
       <header>
-        <h1>DFS Experience</h1>
+        <h1>Over/Under Street</h1>
         <div className="slate">
           <p>{slate?.name ? <><b>{slate.name}</b>, {raw.length} players{slate.noIds ? ', no upload IDs' : ''}</> : <><b>Sample slate</b>, invented players</>}</p>
           {slate && <button type="button" className="quiet" onClick={resetSample}>Reset</button>}
@@ -185,11 +197,13 @@ export default function App() {
       <main>
         <section>
           <nav role="tablist">
-            {TABS.map(([k, label]) => <button key={k} role="tab" type="button" aria-selected={tab === k} onClick={() => setTab(k)}>{label}{k === 'lineups' && lineups.length ? ` (${lineups.length})` : ''}</button>)}
+            {TABS.map(([k, label]) => <button key={k} role="tab" type="button" aria-selected={tab === k} onClick={() => setTab(k)}>{label}{k === 'lineups' && lineups.length ? ` (${lineups.length})` : k === 'news' && alerts ? ` (${alerts})` : ''}</button>)}
           </nav>
           {msg && <p className={msg.bad ? 'msg bad' : 'msg'} role={msg.bad ? 'alert' : 'status'}>{msg.text}<button type="button" aria-label="Dismiss" onClick={() => setMsg(null)}>×</button></p>}
+          {hit > 0 && <p className="msg bad" role="alert">{hit} of your {lineups.length} lineups use {gone.map((p) => p.name).join(', ')}, now out.<button type="button" onClick={optimize}>Rebuild</button></p>}
+          {tab === 'news' && <News key={`${slateKey}-${!!slate?.name}`} {...{ news: news.data, state: news.state, players, real: !!slate?.name, patchPlayer }} />}
           {tab === 'players' && <Pool key={slateKey} {...{ players, mode, type, patchPlayer, setPlayers }} />}
-          {!['players', 'optimals'].includes(tab) && !lineups.length && <p className="empty">No {mode === 'cash' ? 'cash' : 'GPP'} lineups yet. Press Build and they will show up here.</p>}
+          {!['players', 'news', 'optimals'].includes(tab) && !lineups.length && <p className="empty">No {mode === 'cash' ? 'cash' : 'GPP'} lineups yet. Press Build and they will show up here.</p>}
           {tab === 'lineups' && !!lineups.length && <Lineups {...{ lineups, byId, site, download, copy, siteKey, noIds: !slate?.name || slate.noIds, sample: !slate?.name, sim: build.sim, remove: (key) => setBuild({ lineups: lineups.filter((l) => l.key !== key) }) }} />}
           {tab === 'exposure' && !!lineups.length && <Exposure {...{ lineups, byId, type, site }} />}
           {tab === 'optimals' && <Optimals {...{ data: st.optimals[buildKey], byId, type, site, busy: !!job, run: rates }} />}
