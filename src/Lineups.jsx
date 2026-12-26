@@ -4,7 +4,7 @@ import { f1, money, signed } from './lib.js';
 
 const SORT = { order: ['Build order', () => 0], proj: ['Projection', (l) => -l.proj], ceil: ['Ceiling', (l) => -l.ceil], floor: ['Floor', (l) => -l.floor], own: ['Lowest ownership', (l) => l.own], roi: ['Simulated ROI', (l, r) => -(r?.roi ?? 0)] };
 
-export default function Lineups({ lineups, byId, site, download, copy, sim, remove, noIds }) {
+export default function Lineups({ lineups, byId, site, download, copy, sim, remove, noIds, sample, siteKey }) {
   const [sort, setSort] = useState('order');
   const res = new Map(sim?.lineups.map((r) => [r.key, r]));
   const key = SORT[sort][1];
@@ -16,9 +16,9 @@ export default function Lineups({ lineups, byId, site, download, copy, sim, remo
         <select id="lsort" value={sort} onChange={(e) => setSort(e.target.value)}>{Object.entries(SORT).filter(([k]) => k !== 'roi' || sim).map(([k, [t]]) => <option key={k} value={k}>{t}</option>)}</select>
         <span className="grow" />
         <button type="button" onClick={copy}>Copy CSV</button>
-        <button type="button" onClick={download}>Download {site.name} CSV</button>
+        <button type="button" onClick={download}>{noIds ? 'Download names only' : `Download ${site.name} upload file`}</button>
       </div>
-      {noIds && <p className="note">This slate has no upload IDs, so the CSV lists names only and the site will not accept it. Import the {site.name} salary file and build again to get an upload file.</p>}
+      {noIds && <div className="msg bad"><p><b>{site.name} will reject these lineups as a file.</b> {sample ? 'They use the made-up sample players. Import a real slate first.' : `They have names but no ${site.name} player IDs. Get the player list ${siteKey === 'fd' ? 'or the CSV template from the contest’s CSV Upload page' : 'from the contest page (Export to CSV)'}, then load it with Import slate. The IDs are added to the lineups below.`}</p></div>}
       <div className="cards">{list.map(({ l, i, r }) => (
         <article key={l.key}>
           <h3><span>Lineup {i + 1}</span><small>{l.stack}</small><button type="button" className="quiet" aria-label={`Delete lineup ${i + 1}`} onClick={() => remove(l.key)}>×</button></h3>

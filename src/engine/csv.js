@@ -147,16 +147,22 @@ export function importSlate(text) {
 }
 // Keep projections and edits when the site's own salary file (with IDs) replaces a slate without them.
 export function carryOver(from, to) {
-  const find = matcher(from); let n = 0;
+  const find = matcher(from), ids = new Map(); let n = 0;
   const players = to.map((p) => {
     const o = find({ ...p, id: null, team: teamKey(p.team) });
     if (!o) return p;
     n++;
+    if (o.salary === p.salary) ids.set(o.id, p.id);
     const { proj, floor, ceil, own, alts, total, implied, lock, minExp, maxExp } = o;
     return { ...p, proj, floor, ceil, own, alts, total, implied, lock, minExp, maxExp, status: o.status || p.status, out: o.out || p.out };
   });
-  return { players, matched: n };
+  return { players, matched: n, ids };
 }
+// Put the site's IDs into lineups that were built without them. Lineups with an unmatched or repriced player are dropped.
+export const withIds = (lineups, ids) => lineups.filter((l) => l.ids.every((i) => ids.has(i))).map((l) => {
+  const slots = l.slots.map((q) => ({ ...q, id: ids.get(q.id) }));
+  return { ...l, slots, ids: l.ids.map((i) => ids.get(i)), key: slots.map((q) => q.id).join('|') };
+});
 
 const esc = (v) => { const s = String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 export function exportUpload(lineups, players, siteKey, site, type) {

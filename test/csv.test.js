@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { SITES, PRESETS } from '../src/engine/rules.js';
 import { readFileSync } from 'node:fs';
 import loadHighs from 'highs';
-import { importSalaries, importProjections, importSlate, carryOver, exportUpload } from '../src/engine/csv.js';
+import { importSalaries, importProjections, importSlate, carryOver, withIds, exportUpload } from '../src/engine/csv.js';
 import { derive } from '../src/engine/stats.js';
 import { optimize } from '../src/engine/optimizer.js';
 
@@ -70,4 +70,15 @@ test('a site named in the file wins over guessing from salaries', () => {
   const rows = 'Name,Pos,Team,Opp,Salary,Proj,Site\nA Bee,QB,KC,BUF,8000,20,SITE\nC Dee,WR,NYJ,MIA,7000,12,SITE';
   assert.equal(importSlate(rows.replaceAll('SITE', 'draftkings')).site, 'dk');
   assert.equal(importSlate(rows.replaceAll('SITE', 'fanduel')).site, 'fd');
+});
+
+test("FanDuel's upload template supplies IDs for lineups that are already built", () => {
+  const T = 'entry_id,contest_id,contest_name,QB,RB,,"Instructions",\n1,2,Big GPP,,,,"Player ID + Player Name",Id,Position,First Name,Nickname,Last Name,FPPG,Played,Salary,Game,Team,Opponent,Injury Indicator,Injury Details,Tier,,,Roster Position\n'
+    + ',,,,,,"123-1:A Bee",123-1,QB,A,A Bee,Bee,20,14,8000,KC@BUF,KC,BUF,,,,,,QB\n,,,,,,"123-2:New York Jets",123-2,D,New York,New York Jets,Jets,7,14,4000,NYJ@MIA,NYJ,MIA,,,,,,DEF\n';
+  const dff = importSlate('Name,Pos,Team,Opp,Salary,Proj,Site\nA Bee,QB,KC,BUF,8000,22,fanduel\n NYJ,DST,NYJ,MIA,4000,9,fanduel').players;
+  const r = importSlate(T);
+  assert.deepEqual([r.site, r.type, r.noIds, r.players.length], ['fd', 'classic', false, 2]);
+  const c = carryOver(dff, r.players), l = { ids: dff.map((p) => p.id), slots: dff.map((p) => ({ slot: p.pos, id: p.id })) };
+  assert.equal(exportUpload(withIds([l], c.ids), c.players, 'fd', SITES.fd, 'classic').split('\n')[1], '123-1:A Bee,123-2:New York Jets');
+  assert.equal(withIds([{ ...l, ids: ['gone'] }], c.ids).length, 0);
 });
