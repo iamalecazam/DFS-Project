@@ -19,7 +19,7 @@ export const FLEX_POS = ['RB', 'WR', 'TE'];
 export const BASE = { QB: 1, RB: 2, WR: 3, TE: 1, DST: 1 };
 export const captainSalary = (s) => Math.round((s * CAPTAIN_X) / 100) * 100;
 
-const common = { flex: ['RB', 'WR', 'TE'], groups: [], maxVsDst: 0, oneRbPerTeam: true, minProj: 3, seed: 1 };
+const common = { flex: ['RB', 'WR', 'TE'], groups: [], maxVsDst: 0, maxGame: 0, ownMax: 0, oneRbPerTeam: true, minProj: 3, seed: 1 };
 export const PRESETS = {
   cash: {
     h2h: { label: 'Cash core', ...common, count: 1, floorW: 35, ceilW: 0, variance: 0, fade: 0, stack: 0, bring: 0, second: false, leave: 500, uniques: 1, maxExp: 100, ownCap: 0, minProj: 5 },

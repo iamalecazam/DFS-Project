@@ -2,16 +2,17 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { SITES, presetsFor } from './engine/rules.js';
 import { derive } from './engine/stats.js';
 import { sampleSlate } from './engine/sample.js';
-import { importSalaries, exportUpload } from './engine/csv.js';
+import { importSlate, importProjections, carryOver, exportUpload } from './engine/csv.js';
 import { loadState, saveState, runJob, cancelJob, saveFile } from './lib.js';
 import Settings from './Settings.jsx';
 import Pool from './Pool.jsx';
 import Lineups from './Lineups.jsx';
 import Exposure from './Exposure.jsx';
 import Sim from './Sim.jsx';
+import Optimals from './Optimals.jsx';
 
-const TABS = [['players', 'Players'], ['lineups', 'Lineups'], ['exposure', 'Exposure'], ['sim', 'Contest sim']];
-const START = { theme: 'dark', siteKey: 'dk', type: 'classic', mode: 'gpp', slates: {}, settings: {}, builds: {} };
+const TABS = [['players', 'Players'], ['lineups', 'Lineups'], ['exposure', 'Exposure'], ['optimals', 'Optimal rate'], ['sim', 'Contest sim']];
+const START = { theme: 'dark', siteKey: 'dk', type: 'classic', mode: 'gpp', slates: {}, settings: {}, builds: {}, optimals: {} };
 
 export function Seg({ label, options, value, onChange }) {
   return (
@@ -39,9 +40,9 @@ export default function App() {
   const players = useMemo(() => derive(raw, site, type), [raw, site, type]);
   const byId = useMemo(() => new Map(players.map((p) => [p.id, p])), [players]);
   const rulesKey = `${type}-${mode}`, first = presetsFor(mode, type)[mode === 'cash' ? 'h2h' : 'mid'];
-  const s = st.settings[rulesKey] ?? first, build = st.builds[buildKey], lineups = build?.lineups ?? [];
+  const s = { ...first, ...st.settings[rulesKey] }, build = st.builds[buildKey], lineups = build?.lineups ?? [];
 
-  const setS = (patch) => set((o) => ({ settings: { ...o.settings, [rulesKey]: { ...(o.settings[rulesKey] ?? first), ...patch } } }));
+  const setS = (patch) => set((o) => ({ settings: { ...o.settings, [rulesKey]: { ...first, ...o.settings[rulesKey], ...patch } } }));
   const setPlayers = (next) => set((o) => {
     const cur = o.slates[slateKey];
     return { slates: { ...o.slates, [slateKey]: { ...cur, name: cur?.name ?? null, players: next(cur?.players ?? sample) } } };
@@ -65,22 +66,40 @@ export default function App() {
   });
   const simulate = (contest, size) => start('Simulating', 'simulate', { lineups, contest, size }, (sim) => setBuild({ lineups, sim }));
 
+  const rates = (draws) => start('Solving simulated slates', 'optimals', { s, draws }, (r) => set((o) => ({ optimals: { ...o.optimals, [buildKey]: r } })));
+  const without = (o, key) => Object.fromEntries(Object.entries(o).filter(([k]) => !k.startsWith(key)));
+
   const readFile = async (f) => {
     if (!f) return;
     try {
-      const r = importSalaries(await f.text()), key = `${r.site}-${r.type}`;
+      const text = await f.text(), r = importSlate(text), key = `${r.site}-${r.type}`, old = st.slates[key];
+      let info = `Loaded ${r.players.length} players for ${SITES[r.site].name}. `;
+      if (r.noIds && old?.name && !old.noIds) { // projections for a slate that is already loaded with upload IDs
+        const m = importProjections(text, old.players);
+        if (m.matched >= old.players.length / 3) {
+          set((o) => ({ siteKey: r.site, type: r.type, slates: { ...o.slates, [key]: { ...old, players: m.players } } }));
+          setTab('players'); setMsg({ text: `Updated projections for ${m.matched} players on your loaded ${SITES[r.site].name} slate.` });
+          return;
+        }
+      }
+      if (r.noIds) info += `The site was worked out from the salaries. This file has projections but no upload IDs, so import the ${SITES[r.site].name} salary file next. Your projections will carry over.`;
+      else {
+        const c = old?.noIds ? carryOver(old.players, r.players) : null;
+        if (c && c.matched >= r.players.length / 3) { r.players = c.players; info += `Projections carried over for ${c.matched} of them, and lineups can now be uploaded.`; }
+        else info += "Projections start as each player's season average, so add your own before you enter a contest.";
+      }
       set((o) => ({
-        siteKey: r.site, type: r.type, slates: { ...o.slates, [key]: { name: f.name, players: r.players } },
-        builds: Object.fromEntries(Object.entries(o.builds).filter(([k]) => !k.startsWith(key))),
+        siteKey: r.site, type: r.type, slates: { ...o.slates, [key]: { name: f.name, players: r.players, noIds: r.noIds } },
+        builds: without(o.builds, key), optimals: without(o.optimals, key),
         settings: Object.fromEntries(Object.entries(o.settings).map(([k, v]) => [k, { ...v, groups: [] }])),
       }));
       setTab('players');
-      setMsg({ text: `Loaded ${r.players.length} players for ${SITES[r.site].name}. Projections start as each player's season average, so add your own before you enter a contest.` });
+      setMsg({ text: info });
     } catch (e) { setMsg({ text: e.message, bad: true }); }
   };
   const resetSample = () => set((o) => {
     const { [slateKey]: _, ...slates } = o.slates;
-    return { slates, builds: Object.fromEntries(Object.entries(o.builds).filter(([k]) => !k.startsWith(slateKey))) };
+    return { slates, builds: without(o.builds, slateKey), optimals: without(o.optimals, slateKey) };
   });
   const csv = () => exportUpload(lineups, players, siteKey, site, type);
   const download = async () => { try { await saveFile(`${siteKey}-${mode}-lineups.csv`, csv()); } catch (e) { setMsg({ text: e?.message || 'The file was not saved. Use Copy instead.', bad: true }); } };
@@ -96,8 +115,8 @@ export default function App() {
       </header>
 
       <div className="slate">
-        <p>{slate?.name ? <><b>{slate.name}</b>, {raw.length} players</> : <><b>Sample NFL slate.</b> Players, salaries and projections are invented.</>}</p>
-        <button type="button" onClick={() => file.current.click()}>Import salary CSV</button>
+        <p>{slate?.name ? <><b>{slate.name}</b>, {raw.length} players{slate.noIds ? ', no upload IDs' : ''}</> : <><b>Sample NFL slate.</b> Players, salaries and projections are invented.</>}</p>
+        <button type="button" onClick={() => file.current.click()}>Import slate CSV</button>
         {slate && <button type="button" className="quiet" onClick={resetSample}>Back to sample</button>}
         <input ref={file} id="salary-file" type="file" accept=".csv,text/csv" hidden onChange={(e) => { readFile(e.target.files[0]); e.target.value = ''; }} />
       </div>
@@ -123,9 +142,10 @@ export default function App() {
           </nav>
           {msg && <p className={msg.bad ? 'msg bad' : 'msg'} role={msg.bad ? 'alert' : 'status'}>{msg.text}<button type="button" aria-label="Dismiss" onClick={() => setMsg(null)}>×</button></p>}
           {tab === 'players' && <Pool key={slateKey} {...{ players, mode, type, patchPlayer, setPlayers }} />}
-          {tab !== 'players' && !lineups.length && <p className="empty">No {mode === 'cash' ? 'cash' : 'GPP'} lineups yet. Press Build and they will show up here.</p>}
-          {tab === 'lineups' && !!lineups.length && <Lineups {...{ lineups, byId, site, download, copy, sim: build.sim, remove: (key) => setBuild({ lineups: lineups.filter((l) => l.key !== key) }) }} />}
+          {!['players', 'optimals'].includes(tab) && !lineups.length && <p className="empty">No {mode === 'cash' ? 'cash' : 'GPP'} lineups yet. Press Build and they will show up here.</p>}
+          {tab === 'lineups' && !!lineups.length && <Lineups {...{ lineups, byId, site, download, copy, noIds: slate?.noIds, sim: build.sim, remove: (key) => setBuild({ lineups: lineups.filter((l) => l.key !== key) }) }} />}
           {tab === 'exposure' && !!lineups.length && <Exposure {...{ lineups, byId, type, site }} />}
+          {tab === 'optimals' && <Optimals {...{ data: st.optimals[buildKey], byId, type, site, busy: !!job, run: rates }} />}
           {tab === 'sim' && !!lineups.length && <Sim key={buildKey} {...{ lineups, byId, mode, type, sim: build.sim, simulate, busy: !!job, keep: (n) => { const best = [...build.sim.lineups].sort((a, b) => b.roi - a.roi).slice(0, n).map((r) => r.key); setBuild({ lineups: best.map((k) => lineups.find((l) => l.key === k)) }); setTab('lineups'); } }} />}
         </section>
       </main>

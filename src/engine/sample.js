@@ -24,7 +24,7 @@ export function sampleSlate(siteKey, type) {
         const id = String((dk ? 41000000 : 120000) + g * 100 + (team === home ? 50 : 0) + d);
         out.push({
           id: dk ? id : `sample-${id}`, cptId: String(42000000 + +id), name: pos === 'DST' ? `${team} Defense` : name, pos, team, opp, game: `${away}@${home}`,
-          total, start: hour, salary: Math.round(salary / 100) * 100, proj,
+          total, implied, start: hour, salary: Math.round(salary / 100) * 100, proj,
         });
       });
     });

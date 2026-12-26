@@ -62,34 +62,99 @@ export function importSalaries(text) {
 }
 
 export const nameKey = (n) => n.toLowerCase().normalize('NFD').replace(/[^a-z ]/g, '').replace(/ (jr|sr|ii|iii|iv|v)$/, '').replace(/ /g, '');
+const TEAM = { JAC: 'JAX', LA: 'LAR', WSH: 'WAS', ARZ: 'ARI', BLT: 'BAL', CLV: 'CLE', HST: 'HOU', LVR: 'LV', GBP: 'GB', KCC: 'KC', NEP: 'NE', NOS: 'NO', SFO: 'SF', TBB: 'TB' };
+const teamKey = (t) => { const x = (t ?? '').toUpperCase().replace(/[^A-Z]/g, ''); return TEAM[x] ?? x; };
 const COLS = {
-  id: ['id', 'playerid', 'dkid', 'fdid'], name: ['name', 'player', 'playername', 'nickname'], team: ['team', 'tm', 'teamabbrev'],
-  proj: ['proj', 'projection', 'projectedpoints', 'projpts', 'fpts', 'points', 'median', 'projectedfpts', 'avg'],
-  floor: ['floor'], ceil: ['ceil', 'ceiling'], own: ['own', 'ownership', 'projown', 'projectedownership', 'pown', 'ownershipproj'],
+  id: ['id', 'playerid', 'dkid', 'fdid'], name: ['name', 'player', 'playername', 'nickname'], first: ['firstname'], last: ['lastname'],
+  team: ['team', 'tm', 'teamabbrev'], opp: ['opp', 'opponent'], pos: ['position', 'pos'], salary: ['salary'], status: ['injurystatus', 'injury', 'status', 'inj'],
+  proj: ['ppgprojection', 'proj', 'projection', 'projectedpoints', 'projpts', 'fpts', 'points', 'median', 'projectedfpts', 'avg'],
+  floor: ['floor'], ceil: ['ceil', 'ceiling'], own: ['ownershipprojection', 'own', 'ownership', 'projown', 'projectedownership', 'pown', 'ownershipproj'],
+  spread: ['spread'], total: ['overunder', 'total'], implied: ['impliedteamscore', 'impliedtotal'], l5: ['lfppgavg5'], l10: ['lfppgavg10'], szn: ['sznfppgavg'],
 };
-export function importProjections(text, players) {
+// "L5_fppg_avg" and "L10_fppg_avg" differ only by a digit, so digits move to the end of the key.
+const colKey = (c) => { const x = c.toLowerCase(); return x.replace(/[^a-z]/g, '') + x.replace(/\D/g, ''); };
+
+function readProjections(text) {
   const rows = parseCsv(text);
   if (!rows.length) throw new Error('The projections are empty.');
-  const head = rows[0].map((c) => c.toLowerCase().replace(/[^a-z]/g, ''));
-  const col = Object.fromEntries(Object.entries(COLS).map(([k, names]) => [k, head.findIndex((c) => names.includes(c))]));
-  if ((col.name < 0 && col.id < 0) || (col.proj < 0 && col.own < 0)) throw new Error('The first row needs a Name column and a Proj or Own column. Floor, Ceiling and Team are optional.');
-  const byId = new Map(players.map((p) => [p.id, p])), byName = new Map();
-  players.forEach((p) => { const k = nameKey(p.name); byName.set(k, [...(byName.get(k) ?? []), p]); });
-  const patch = new Map(), missed = [];
-  for (const r of rows.slice(1)) {
-    const name = col.name < 0 ? '' : r[col.name] ?? '', team = col.team < 0 ? '' : (r[col.team] ?? '').toUpperCase();
-    const hits = byName.get(nameKey(name)) ?? [];
-    const p = byId.get(r[col.id]) ?? (hits.length > 1 ? hits.find((x) => x.team === team) : hits[0]);
-    if (!p) { missed.push(name || r[col.id]); continue; }
-    const v = {};
-    for (const k of ['proj', 'floor', 'ceil', 'own']) { const x = col[k] < 0 ? null : toNum(r[col[k]]); if (x != null) v[k] = x; }
+  const head = rows[0].map(colKey), at = Object.fromEntries(Object.entries(COLS).map(([k, names]) => [k, names.map((n) => head.indexOf(n)).find((i) => i >= 0) ?? -1]));
+  if ((at.name < 0 && at.id < 0 && at.last < 0) || (at.proj < 0 && at.own < 0)) throw new Error('The first row needs a Name column and a Proj or Own column. Floor, Ceiling and Team are optional.');
+  const recs = rows.slice(1).map((r) => {
+    const g = (k) => (at[k] < 0 ? '' : r[at[k]] ?? ''), n = (k) => toNum(g(k));
+    return {
+      id: g('id'), name: g('name') || `${g('first')} ${g('last')}`.trim(), team: teamKey(g('team')), opp: teamKey(g('opp')), pos: posOf(g('pos')),
+      status: at.status < 0 ? null : g('status').toUpperCase(), salary: n('salary'), proj: n('proj'), floor: n('floor'), ceil: n('ceil'), own: n('own'),
+      total: n('total'), spread: n('spread'), implied: n('implied'), alts: { proj: n('proj'), l5: n('l5'), l10: n('l10'), szn: n('szn') },
+    };
+  });
+  const own = recs.map((r) => r.own).filter((x) => x != null), top = Math.max(0, ...own);
+  if (!top) recs.forEach((r) => { r.own = null; }); // not published yet, so estimate it instead of assuming 0%
+  else if (own.length > 3 && top <= 1) recs.forEach((r) => { if (r.own != null) r.own *= 100; }); // 0.18 means 18%
+  return { recs, full: ['salary', 'team', 'opp', 'pos', 'proj'].every((k) => at[k] >= 0), form: at.l5 >= 0 || at.szn >= 0 };
+}
+const extras = (r, form) => ({
+  ...(r.total != null ? { total: r.total } : {}), ...(r.implied != null ? { implied: r.implied } : {}),
+  ...(r.status != null ? { status: r.status } : {}), ...(OUT.has(r.status) ? { out: true, lock: false } : {}), ...(form ? { alts: r.alts } : {}),
+});
+
+function matcher(players) {
+  const byId = new Map(players.map((p) => [p.id, p])), byName = new Map(), dst = new Map();
+  players.forEach((p) => {
+    const k = nameKey(p.name); byName.set(k, [...(byName.get(k) ?? []), p]);
+    if (p.pos === 'DST') dst.set(teamKey(p.team), p); // sites name defenses differently, so match them by team
+  });
+  return (r) => {
+    if (r.pos === 'DST' && dst.has(r.team)) return dst.get(r.team);
+    const hits = byName.get(nameKey(r.name)) ?? [];
+    return byId.get(r.id) ?? (hits.length > 1 ? hits.find((x) => teamKey(x.team) === r.team && (!r.pos || x.pos === r.pos)) ?? hits.find((x) => teamKey(x.team) === r.team) : hits[0]);
+  };
+}
+export function importProjections(text, players) {
+  const { recs, form } = readProjections(text), find = matcher(players), patch = new Map(), missed = [];
+  for (const r of recs) {
+    const p = find(r);
+    if (!p) { missed.push(r.name || r.id || r.team); continue; }
+    const v = extras(r, form);
+    if (r.status != null && OUT.has(p.status) && !OUT.has(r.status)) v.out = false; // cleared to play since the last import
+    for (const k of ['proj', 'floor', 'ceil', 'own']) if (r[k] != null) v[k] = r[k];
     if (v.proj != null) { v.floor ??= null; v.ceil ??= null; } // old ranges no longer fit a new projection
     patch.set(p.id, v);
   }
-  // Ownership written as fractions (0.18) rather than percent (18)
-  const own = [...patch.values()].map((v) => v.own).filter((x) => x != null);
-  if (own.length > 3 && Math.max(...own) <= 1) patch.forEach((v) => { if (v.own != null) v.own *= 100; });
   return { players: players.map((p) => (patch.has(p.id) ? { ...p, ...patch.get(p.id) } : p)), matched: patch.size, missed };
+}
+
+// A projections file with salaries and matchups (such as Daily Fantasy Fuel's) is a whole slate by itself,
+// but it carries no player IDs, so its lineups cannot be uploaded.
+export function importSlate(text) {
+  try { return { ...importSalaries(text), noIds: false }; } catch (e) {
+    let f = null;
+    try { f = readProjections(text); } catch { throw e; }
+    if (!f.full) throw e;
+    const recs = f.recs.filter((r) => r.salary > 0 && ['QB', 'RB', 'WR', 'TE', 'K', 'DST'].includes(r.pos));
+    if (!recs.some((r) => r.proj > 0 && !OUT.has(r.status))) {
+      throw new Error('Every player in this file is injured or has no projection. The download only includes rows shown on the page, so clear the filters, pick the full slate, let it load, and download again.');
+    }
+    // FanDuel prices start at $4,000 ($3,000 for defenses). DraftKings goes lower.
+    const site = recs.some((r) => r.salary < (r.pos === 'DST' ? 3000 : 4000)) ? 'dk' : 'fd';
+    const players = recs.map((r) => ({
+      id: `name:${nameKey(r.name)}:${r.team}:${r.pos}`, name: r.pos === 'DST' && nameKey(r.name) === r.team.toLowerCase() ? `${r.team} Defense` : r.name,
+      pos: r.pos, team: r.team, opp: r.opp, game: [r.team, r.opp].sort().join('-'), start: 0, salary: r.salary, proj: r.proj ?? 0, own: r.own, floor: r.floor, ceil: r.ceil, ...extras(r, f.form),
+    }));
+    const type = new Set(players.map((p) => p.game)).size === 1 ? 'showdown' : 'classic';
+    return { site, type, players: [...new Map(players.map((p) => [p.id, p])).values()], noIds: true };
+  }
+}
+// Keep projections and edits when the site's own salary file (with IDs) replaces a slate without them.
+export function carryOver(from, to) {
+  const find = matcher(from); let n = 0;
+  const players = to.map((p) => {
+    const o = find({ ...p, id: null, team: teamKey(p.team) });
+    if (!o) return p;
+    n++;
+    const { proj, floor, ceil, own, alts, total, implied, lock, minExp, maxExp } = o;
+    return { ...p, proj, floor, ceil, own, alts, total, implied, lock, minExp, maxExp, status: o.status || p.status, out: o.out || p.out };
+  });
+  return { players, matched: n };
 }
 
 const esc = (v) => { const s = String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
@@ -99,6 +164,7 @@ export function exportUpload(lineups, players, siteKey, site, type) {
   if (type === 'showdown' && siteKey === 'fd') head.splice(0, 6, 'MVP - 1.5X Points', ...Array(5).fill('AnyFLEX'));
   const cell = (q, i) => {
     const p = by.get(q.id), id = type === 'showdown' && !i && siteKey === 'dk' ? p.cptId ?? p.id : p.id;
+    if (id.startsWith('name:')) return p.name;
     return siteKey === 'dk' ? `${p.name} (${id})` : `${id}:${p.name}`;
   };
   return [head, ...lineups.map((l) => l.slots.map(cell))].map((r) => r.map(esc).join(',')).join('\n') + '\n';

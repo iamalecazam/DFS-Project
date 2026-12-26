@@ -33,4 +33,7 @@ export async function saveFile(filename, data) {
 }
 export const money = (n) => `$${Math.round(n).toLocaleString('en-US')}`;
 export const f1 = (n) => (Number.isFinite(n) ? n.toFixed(1) : '0.0');
-export const signed = (n, d = 0) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n).toFixed(d)}`;
+export const signed = (n, d = 0) => {
+  const v = Math.abs(n).toFixed(d);
+  return +v === 0 ? v : `${n > 0 ? '+' : '−'}${v}`;
+};

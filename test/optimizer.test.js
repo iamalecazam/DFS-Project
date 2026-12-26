@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PRESETS } from '../src/engine/rules.js';
-import { slate, run, count } from './helpers.js';
+import { SITES, PRESETS, presetsFor } from '../src/engine/rules.js';
+import { auditLineup } from '../src/engine/audit.js';
+import { optimalRates } from '../src/engine/optimizer.js';
+import { highs, slate, run, count } from './helpers.js';
 
 test('the solver finds the true best lineup on a pool small enough to enumerate', async () => {
   const keep = { QB: 2, RB: 4, WR: 5, TE: 2, DST: 2 }, seen = {};
@@ -41,3 +43,31 @@ test('impossible rules explain which one to loosen', async () => {
   assert.match(notes[0], /total ownership/);
 });
 
+
+test('per-game and per-player ownership limits hold', async () => {
+  const s = { ...PRESETS.gpp.mid, count: 5, stack: 1, bring: 1, maxGame: 3, ownMax: 15 };
+  const { lineups, by, notes } = await run('dk', 'classic', s);
+  assert.equal(lineups.length, 5, notes.join());
+  for (const l of lineups) {
+    const ps = l.ids.map((i) => by.get(i));
+    ps.forEach((p) => assert.ok(p.ownV <= 15 && count(ps, (x) => x.game === p.game) <= 3));
+  }
+});
+
+test('the independent audit catches illegal lineups', async () => {
+  const s = PRESETS.gpp.single, { lineups, by, players } = await run('dk', 'classic', s), l = lineups[0], site = SITES.dk;
+  assert.deepEqual(auditLineup(l, by, site, 'classic', s), []);
+  const swap = (i, id) => ({ ...l, slots: l.slots.map((q, k) => (k === i ? { ...q, id } : q)) });
+  assert.match(auditLineup(swap(1, l.slots[2].id), by, site, 'classic', s).join(), /different players/);
+  assert.match(auditLineup(swap(0, players.find((p) => p.pos === 'TE' && !l.ids.includes(p.id)).id), by, site, 'classic', s).join(), /cannot play QB/);
+  assert.match(auditLineup(l, by, { ...site, cap: 30000 }, 'classic', s).join(), /over the cap/);
+});
+
+test('optimal rates add up to a full roster', async () => {
+  for (const [type, size] of [['classic', 9], ['showdown', 6]]) {
+    const s = presetsFor('gpp', type).mid, players = slate('dk', type);
+    const r = await optimalRates({ highs, site: SITES.dk, type, players, s, draws: 15 });
+    assert.ok(Math.abs(r.rows.reduce((a, x) => a + x.rate, 0) - size * 100) < 0.01);
+    assert.ok(Math.abs(r.rows.reduce((a, x) => a + x.cap, 0) - (type === 'showdown' ? 100 : 0)) < 0.01);
+  }
+});

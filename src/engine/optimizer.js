@@ -1,6 +1,7 @@
 // Lineup builder: every lineup is an exact integer program solved by HiGHS.
 import { BASE, FLEX_POS, CAPTAIN_X, captainSalary } from './rules.js';
 import { rng, outcomeModel } from './stats.js';
+import { auditLineup } from './audit.js';
 
 const num = (v) => { const r = Math.round(v * 1e4) / 1e4; return Object.is(r, -0) ? 0 : r; };
 const expr = (terms) => terms.filter(([c]) => num(c) !== 0)
@@ -9,7 +10,7 @@ const isPass = (p) => p.pos === 'WR' || p.pos === 'TE';
 const isSkill = (p) => isPass(p) || p.pos === 'RB';
 
 export function eligible(players, s) {
-  return players.filter((p) => !p.out && p.salary > 0 && (p.lock || (p.proj > 0 && p.proj >= s.minProj)));
+  return players.filter((p) => !p.out && p.salary > 0 && (p.lock || (p.proj > 0 && p.proj >= s.minProj && !(s.ownMax > 0 && p.ownV > s.ownMax))));
 }
 export const baseScore = (p, s) => {
   const f = s.floorW / 100, c = s.ceilW / 100;
@@ -51,6 +52,7 @@ export function buildModel({ site, type, pool, s, scores, prev = [], blocked = n
     }
     teams.forEach((t) => add(sum((p) => p.team === t), '<=', site.classic.maxPerTeam));
     games.forEach((g) => add(sum((p) => p.game === g), '<=', site.classic.maxPerGame));
+    if (s.maxGame && !skip.has('game')) games.forEach((g) => add(sum((p) => p.game === g), '<=', s.maxGame));
     if (s.oneRbPerTeam && !skip.has('rb')) teams.forEach((t) => add(sum((p) => p.team === t && p.pos === 'RB'), '<=', 1));
     if (!skip.has('dst')) ids.filter((i) => pool[i].pos === 'DST').forEach((d) => {
       add([...sum((p) => p.team === pool[d].opp && p.pos !== 'DST'), [8 - s.maxVsDst, `x${d}`]], '<=', 8);
@@ -112,13 +114,40 @@ export function arrange(picks, site, type, captain) {
 
 const RELAX = [
   ['salary', 'the minimum salary rule'], ['stack', 'QB stack and bring-back rules'], ['second', 'the secondary game stack'],
-  ['own', 'the total ownership limit'], ['groups', 'your player groups'], ['lock', 'your locked players'],
+  ['game', 'the players-per-game limit'], ['own', 'the total ownership limit'], ['groups', 'your player groups'], ['lock', 'your locked players'],
   ['dst', 'the "players against your defense" limit'], ['rb', 'the one-RB-per-team rule'], ['unique', 'the unique players setting'],
 ];
 
+function solveOnce(highs, ctx) {
+  const { pool, type, s } = ctx;
+  const r = highs.solve(buildModel(ctx), { output_flag: false, mip_rel_gap: s.variance ? 0.003 : 0.0001, mip_allow_restart: false, time_limit: 10 });
+  const col = r.Columns ?? {};
+  const on = (v) => (col[v]?.Primal ?? 0) > 0.5;
+  const cap = type === 'showdown' ? pool.find((_, i) => on(`c${i}`)) : null;
+  const picks = pool.filter((_, i) => on(`x${i}`) || on(`c${i}`));
+  // A time-limited solve may stop with no solution, so check the lineup is complete.
+  return picks.length === (type === 'showdown' ? 6 : 9) && (type !== 'showdown' || cap) && r.Status !== 'Infeasible' ? { picks, cap } : null;
+}
+
+// How often is each player in the best lineup? Re-solves the slate under many simulated outcomes.
+// The approach follows simulateLineups in github.com/nothans/dfs-optimizer, with correlated scores.
+export async function optimalRates({ highs, site, type, players, s, draws = 100, onProgress = () => {} }) {
+  const pool = eligible(players, s), model = outcomeModel(pool, rng(s.seed * 104729 + 7));
+  const hits = new Map(), caps = new Map();
+  for (let k = 0; k < draws; k++) {
+    const z = model.draw(), scores = pool.map((_, i) => model.points(i, z[i]));
+    const got = solveOnce(highs, { site, type, pool, s: { ...s, variance: 1 }, scores, skip: new Set(['own']) });
+    if (!got) throw new Error('No legal lineup fits these rules. Press Build to see which rule to loosen.');
+    got.picks.forEach((p) => hits.set(p.id, (hits.get(p.id) ?? 0) + 1));
+    if (got.cap) caps.set(got.cap.id, (caps.get(got.cap.id) ?? 0) + 1);
+    onProgress(k + 1, draws);
+  }
+  return { draws, rows: [...hits].map(([id, n]) => ({ id, rate: (n / draws) * 100, cap: ((caps.get(id) ?? 0) / draws) * 100 })).sort((a, b) => b.rate - a.rate) };
+}
+
 export async function optimize({ highs, site, type, players, s, onProgress = () => {} }) {
   const pool = eligible(players, s);
-  const lineups = [], notes = [];
+  const lineups = [], notes = [], byId = new Map(pool.map((p) => [p.id, p]));
   if (pool.length < 9 - (type === 'showdown' ? 3 : 0)) return { lineups, notes: ['Not enough players have projections. Import projections or lower the minimum projection.'] };
   const used = new Map(), n = s.count;
   const model = outcomeModel(pool, rng(s.seed * 7919 + 13));
@@ -131,21 +160,12 @@ export async function optimize({ highs, site, type, players, s, onProgress = () 
   const solve = (ctx) => {
     const prev = [];
     for (;;) {
-      const got = solveOnce({ ...ctx, prev });
+      const got = solveOnce(highs, { site, type, pool, s, ...ctx, prev });
       if (!got || ctx.skip?.has('unique')) return got;
       const ids = new Set(got.picks.map((p) => p.id)), hit = lineups.filter((l) => !prev.includes(l) && tooClose(ids, l));
       if (!hit.length) return got;
       prev.push(...hit);
     }
-  };
-  const solveOnce = (ctx) => {
-    const r = highs.solve(buildModel({ site, type, pool, s, ...ctx }), { output_flag: false, mip_rel_gap: s.variance ? 0.003 : 0.0001, mip_allow_restart: false, time_limit: 10 });
-    const col = r.Columns ?? {};
-    const on = (v) => (col[v]?.Primal ?? 0) > 0.5;
-    const cap = type === 'showdown' ? pool.find((_, i) => on(`c${i}`)) : null;
-    const picks = pool.filter((_, i) => on(`x${i}`) || on(`c${i}`));
-    // A time-limited solve may stop with no solution, so check the lineup is complete.
-    return picks.length === (type === 'showdown' ? 6 : 9) && (type !== 'showdown' || cap) && r.Status !== 'Infeasible' ? { picks, cap } : null;
   };
 
   for (let k = 0; k < n; k++) {
@@ -171,7 +191,9 @@ export async function optimize({ highs, site, type, players, s, onProgress = () 
     }
     const { picks, cap } = got;
     picks.forEach((p) => used.set(p.id, (used.get(p.id) ?? 0) + 1));
-    lineups.push(summarize(picks, site, type, cap));
+    const lineup = summarize(picks, site, type, cap), bad = auditLineup(lineup, byId, site, type, s);
+    if (bad.length) throw new Error(`Lineup ${k + 1} failed its rules check (${bad.join('; ')}). Nothing was saved.`);
+    lineups.push(lineup);
     onProgress(k + 1, n);
   }
   const short = pool.filter((p) => (used.get(p.id) ?? 0) < minOf(p) && lineups.length === n);

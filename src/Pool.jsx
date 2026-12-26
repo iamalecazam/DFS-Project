@@ -9,19 +9,22 @@ const Num = ({ value, label, onSave, placeholder, max }) => (
 );
 const num = (label, title, get, show = f1) => ({ label, title, get, show });
 const COL = {
+  implied: num('Team total', "Points the betting lines imply for the player's team", (p) => p.implied ?? 0, (v) => (v ? f1(v) : '–')),
   value: num('Value', 'Points per $1,000', (p) => p.value, (v) => v.toFixed(2)),
   floor: num('Floor', '15th percentile score', (p) => p.floorV), ceil: num('Ceiling', '85th percentile score', (p) => p.ceilV),
   boom: num('Boom', 'Chance of a slate-winning score for the salary (4x on DraftKings, 3x on FanDuel)', (p) => p.boom, (v) => `${v.toFixed(0)}%`),
   bust: num('Bust', 'Chance of a poor score for the salary (under 2x on DraftKings, 1.5x on FanDuel)', (p) => p.bust, (v) => `${v.toFixed(0)}%`),
-  lev: num('Leverage', 'How often he should be played on boom chance, minus ownership', (p) => p.lev, (v) => signed(v)),
+  lev: num('Leverage', 'Deserved ownership based on boom chance, minus projected ownership', (p) => p.lev, (v) => signed(v)),
 };
 const PAGE = 60;
+const BASIS = { proj: 'Projection', l5: 'Last 5 games average', l10: 'Last 10 games average', szn: 'Season average' };
 
 export default function Pool({ players, mode, type, patchPlayer, setPlayers }) {
   const [pos, setPos] = useState('All'), [q, setQ] = useState(''), [game, setGame] = useState('');
   const [sort, setSort] = useState(['proj', -1]), [all, setAll] = useState(false), [note, setNote] = useState('');
   const dlg = useRef(null), area = useRef(null);
-  const cash = mode === 'cash', extra = cash ? ['value', 'floor', 'bust'] : ['value', 'ceil', 'boom', 'lev'];
+  const cash = mode === 'cash', lines = players.some((p) => p.implied) ? ['implied'] : [];
+  const extra = [...lines, ...(cash ? ['value', 'floor', 'bust'] : ['value', 'ceil', 'boom', 'lev'])], form = players.some((p) => p.alts);
   const games = useMemo(() => [...new Set(players.map((p) => p.game))], [players]);
   const poss = ['All', ...['QB', 'RB', 'WR', 'TE', 'K', 'DST'].filter((x) => players.some((p) => p.pos === x)), ...(type === 'classic' ? ['FLEX'] : [])];
   const get = { name: (p) => p.name, salary: (p) => p.salary, proj: (p) => p.proj, own: (p) => p.ownV, ...Object.fromEntries(extra.map((k) => [k, COL[k].get])) }[sort[0]] ?? ((p) => p.proj);
@@ -48,6 +51,7 @@ export default function Pool({ players, mode, type, patchPlayer, setPlayers }) {
         <input id="search" type="search" placeholder="Search name or team" aria-label="Search players" value={q} onChange={(e) => setQ(e.target.value)} />
         {games.length > 1 && <select id="game" aria-label="Game" value={game} onChange={(e) => setGame(e.target.value)}><option value="">All games</option>{games.map((g) => <option key={g}>{g}</option>)}</select>}
         <button type="button" onClick={() => { setNote(''); dlg.current.showModal(); }}>Import projections</button>
+        {form && <select id="basis" aria-label="Score players by" value="" onChange={(e) => { const k = e.target.value; setPlayers((ps) => ps.map((p) => (p.alts ? { ...p, proj: p.alts[k] ?? 0, floor: null, ceil: null } : p))); setNote(`Projection column now shows ${BASIS[k].toLowerCase()}. This replaced any edits.`); }}><option value="" disabled>Score players by…</option>{Object.entries(BASIS).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>}
         {locked + out > 0 && <button type="button" className="quiet" onClick={() => setPlayers((ps) => ps.map((p) => ({ ...p, lock: false, out: false })))}>Clear {locked} locked, {out} excluded</button>}
       </div>
       {note && <p className="note" role="status">{note}</p>}
@@ -75,7 +79,7 @@ export default function Pool({ players, mode, type, patchPlayer, setPlayers }) {
 
       <dialog ref={dlg} aria-labelledby="imp-h">
         <h2 id="imp-h">Import projections</h2>
-        <p>The first row needs a <b>Name</b> column and a <b>Proj</b> or <b>Own</b> column. <b>Floor</b>, <b>Ceiling</b> and <b>Team</b> are optional. Most CSV exports work as they are.</p>
+        <p>The first row needs a <b>Name</b> column and a <b>Proj</b> or <b>Own</b> column. <b>Floor</b>, <b>Ceiling</b> and <b>Team</b> are optional. Most CSV exports work as they are, including the one from <a href="https://www.dailyfantasyfuel.com/nfl/projections/">Daily Fantasy Fuel</a>.</p>
         <label htmlFor="proj-file">Choose a CSV file</label>
         <input id="proj-file" type="file" accept=".csv,.txt,text/csv" onChange={async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) apply(await f.text()); }} />
         <label htmlFor="proj-text">Or paste rows from a spreadsheet</label>

@@ -70,12 +70,14 @@ export default function Settings({ s, setS, mode, type, site, players, byId }) {
         <Pick {...bind('stack')} label={classic ? 'WR/TE with your QB' : 'WR/TE with a captain QB'} options={upTo(3, 'No rule')} />
         <Pick {...bind('bring')} label="Bring back from opponent" options={upTo(2, 'No rule')} />
         {classic && <Check {...bind('second')} label="Require a second game stack (one from each side)" />}
-        {!classic && s.stack > 0 && <small>A WR or TE at captain also needs his QB in the lineup.</small>}
+        {!classic && s.stack > 0 && <small>A WR or TE at captain also needs the QB from the same team.</small>}
       </details>
       <details>
         <summary>Exposure and uniqueness</summary>
         <Slide {...bind('maxExp')} label="Max exposure per player" min={5} help="Set limits for single players in the player table." />
         <Pick {...bind('uniques')} label="Unique players between lineups" options={[1, 2, 3, 4, 5].filter((n) => n < size - 1).map((n) => [n, n])} />
+        {classic && <Pick {...bind('maxGame')} label="Most players from one game" options={[[0, 'No limit'], ...[2, 3, 4, 5, 6].map((n) => [n, n])]} />}
+        {!cash && <Slide {...bind('ownMax')} label="Skip players owned above" max={60} show={(v) => (v ? `${v}%` : 'Off')} />}
         {!cash && <Slide {...bind('ownCap')} label="Total ownership limit" max={classic ? 250 : 500} show={(v) => (v ? `${v}%` : 'Off')} />}
       </details>
       <details>

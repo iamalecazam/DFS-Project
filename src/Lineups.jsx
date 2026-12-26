@@ -4,7 +4,7 @@ import { f1, money, signed } from './lib.js';
 
 const SORT = { order: ['Build order', () => 0], proj: ['Projection', (l) => -l.proj], ceil: ['Ceiling', (l) => -l.ceil], floor: ['Floor', (l) => -l.floor], own: ['Lowest ownership', (l) => l.own], roi: ['Simulated ROI', (l, r) => -(r?.roi ?? 0)] };
 
-export default function Lineups({ lineups, byId, site, download, copy, sim, remove }) {
+export default function Lineups({ lineups, byId, site, download, copy, sim, remove, noIds }) {
   const [sort, setSort] = useState('order');
   const res = new Map(sim?.lineups.map((r) => [r.key, r]));
   const key = SORT[sort][1];
@@ -18,6 +18,7 @@ export default function Lineups({ lineups, byId, site, download, copy, sim, remo
         <button type="button" onClick={copy}>Copy CSV</button>
         <button type="button" onClick={download}>Download {site.name} CSV</button>
       </div>
+      {noIds && <p className="note">This slate has no upload IDs, so the CSV lists names only and the site will not accept it. Import the {site.name} salary file and build again to get an upload file.</p>}
       <div className="cards">{list.map(({ l, i, r }) => (
         <article key={l.key}>
           <h3><span>Lineup {i + 1}</span><small>{l.stack}</small><button type="button" className="quiet" aria-label={`Delete lineup ${i + 1}`} onClick={() => remove(l.key)}>×</button></h3>
