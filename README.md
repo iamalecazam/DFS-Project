@@ -1,6 +1,6 @@
 # Over/Under Street
 
-An NFL daily fantasy lineup optimizer for **DraftKings** and **FanDuel**, with separate **Cash** and **GPP** builds.
+An NFL and NBA daily fantasy lineup optimizer for **DraftKings** and **FanDuel**, with separate **Cash** and **GPP** builds.
 It runs entirely in the browser. There is no server and no account, and your data stays on your device.
 
 ## Run it
@@ -30,6 +30,21 @@ The slate shown before you import anything is invented.
 | Variety | Off | Correlated randomness, exposure limits, unique players |
 | Simulator | Double-up, 50/50, head-to-head | Single entry, 20-max, large field |
 
+## NBA
+
+Pick NBA in the menu at the top right. Importing an NBA file switches to it. Slates, lineups and settings are kept separately for each sport.
+Players can fill any position they are eligible for, and the latest tip-offs go in the flexible slots. FanDuel's roster is the one it
+introduced for 2026-27 (PG, SG, SF, PF, C, G/F, F/C, UTIL, UTIL). Check your first FanDuel upload: its column names come from
+published descriptions, not a real template. There are no stacking rules for NBA.
+
+### Late swap (DraftKings NBA main slates)
+
+On DraftKings, open Edit Entries for the slate, download `DKEntries.csv`, and import it. Your entered lineups load with their entry IDs.
+Update projections if you can, then press **Find swaps** on the Lineups tab. Players whose games have started stay in their exact spots,
+and the rest are solved again from players who have not tipped off. A healthy player is only swapped for a gain of at least half a point.
+The download has the same columns, ready to upload. Lineups built from a DraftKings player list work too, and show each change to enter by hand.
+The file format comes from published descriptions, not a real contest file.
+
 ## How it works
 
 - `src/engine/rules.js`: salary caps, roster slots, presets. Change this when a site changes its rules.
@@ -37,11 +52,12 @@ The slate shown before you import anything is invented.
 - `src/engine/stats.js`: player ranges, ownership estimates and correlated outcomes.
 - `src/engine/contest.js`: field generator, payouts and contest simulator.
 - `src/engine/audit.js`: rechecks every lineup against the rules without using the solver.
+- `src/engine/lateswap.js`: works out what has started and re-solves the open spots.
 - `src/engine/csv.js`: imports and upload files.
 
 ## Known limits
 
-- NFL only: main slates and showdown / single game.
+- NFL and NBA only: main slates and showdown / single game.
 - No projections are included and none are fetched automatically. Estimated ownership (gray numbers) is a formula based on salary and projection.
 - Correlations and scoring spreads are hand-set typical values, not fitted to past results. Prize structures are typical shapes, not a specific contest's.
 - Upload and import formats were built from published descriptions, not tested against a live contest. Check your first upload. The FanDuel single-game column names are the least certain.
@@ -124,6 +140,6 @@ Initial Release
 
 ## Player news
 
-The News tab shows a document, `news/latest`, that a scheduled Claude task writes to the hosted page's database. It is not available
+The News tab shows a document, `news/latest` for NFL or `news/nba` for NBA, that a scheduled Claude task writes to the hosted page's database. It is not available
 when the page runs from a file. `src/engine/news.js` excludes players who are out and estimates how their work shifts to the
 players behind them. Those shares are rules of thumb, not fitted to results.

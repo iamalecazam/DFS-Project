@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { importProjections } from './engine/csv.js';
+import { SPORTS, posOf, posText } from './engine/rules.js';
 import { f1, money, signed } from './lib.js';
 
 const Num = ({ value, label, onSave, placeholder, max }) => (
@@ -12,24 +13,24 @@ const COL = {
   implied: num('Team total', "Points the betting lines imply for the player's team", (p) => p.implied ?? 0, (v) => (v ? f1(v) : '–')),
   value: num('Value', 'Points per $1,000', (p) => p.value, (v) => v.toFixed(2)),
   floor: num('Floor', '15th percentile score', (p) => p.floorV), ceil: num('Ceiling', '85th percentile score', (p) => p.ceilV),
-  boom: num('Boom', 'Chance of a slate-winning score for the salary (4x on DraftKings, 3x on FanDuel)', (p) => p.boom, (v) => `${v.toFixed(0)}%`),
-  bust: num('Bust', 'Chance of a poor score for the salary (under 2x on DraftKings, 1.5x on FanDuel)', (p) => p.bust, (v) => `${v.toFixed(0)}%`),
+  boom: num('Boom', 'Chance of a slate-winning score for the salary (NFL: 4x on DraftKings, 3x on FanDuel. NBA: 6x)', (p) => p.boom, (v) => `${v.toFixed(0)}%`),
+  bust: num('Bust', 'Chance of a poor score for the salary (NFL: under 2x on DraftKings, 1.5x on FanDuel. NBA: under 4x)', (p) => p.bust, (v) => `${v.toFixed(0)}%`),
   lev: num('Leverage', 'Deserved ownership based on boom chance, minus projected ownership', (p) => p.lev, (v) => signed(v)),
 };
 const PAGE = 60;
 const BASIS = { proj: 'Projection', l5: 'Last 5 games average', l10: 'Last 10 games average', szn: 'Season average' };
 
-export default function Pool({ players, mode, type, patchPlayer, setPlayers }) {
+export default function Pool({ sport, players, mode, type, patchPlayer, setPlayers }) {
   const [pos, setPos] = useState('All'), [q, setQ] = useState(''), [game, setGame] = useState('');
   const [sort, setSort] = useState(['proj', -1]), [all, setAll] = useState(false), [note, setNote] = useState(''), [full, setFull] = useState(false);
   const dlg = useRef(null), area = useRef(null);
   const cash = mode === 'cash', lines = players.some((p) => p.implied) ? ['implied'] : [];
   const extra = full ? [...lines, ...(cash ? ['value', 'floor', 'bust'] : ['value', 'ceil', 'boom', 'lev'])] : cash ? ['value', 'floor'] : ['value'], form = players.some((p) => p.alts);
   const games = useMemo(() => [...new Set(players.map((p) => p.game))], [players]);
-  const poss = ['All', ...['QB', 'RB', 'WR', 'TE', 'K', 'DST'].filter((x) => players.some((p) => p.pos === x)), ...(type === 'classic' ? ['FLEX'] : [])];
+  const poss = ['All', ...SPORTS[sport].pos.filter((x) => players.some((p) => posOf(p).includes(x))), ...(type === 'classic' && sport === 'nfl' ? ['FLEX'] : [])];
   const get = { name: (p) => p.name, salary: (p) => p.salary, proj: (p) => p.proj, own: (p) => p.ownV, ...Object.fromEntries(extra.map((k) => [k, COL[k].get])) }[sort[0]] ?? ((p) => p.proj);
   const rows = players
-    .filter((p) => (pos === 'All' || (pos === 'FLEX' ? ['RB', 'WR', 'TE'].includes(p.pos) : p.pos === pos)) && (!game || p.game === game) && `${p.name} ${p.team}`.toLowerCase().includes(q.toLowerCase().trim()))
+    .filter((p) => (pos === 'All' || (pos === 'FLEX' ? ['RB', 'WR', 'TE'].includes(p.pos) : posOf(p).includes(pos))) && (!game || p.game === game) && `${p.name} ${p.team}`.toLowerCase().includes(q.toLowerCase().trim()))
     .sort((a, b) => { const x = get(a), y = get(b); return (x < y ? -1 : x > y ? 1 : 0) * sort[1]; });
   const th = (k, label, title) => <th aria-sort={sort[0] === k ? (sort[1] > 0 ? 'ascending' : 'descending') : undefined}><button type="button" title={title} onClick={() => setSort(sort[0] === k ? [k, -sort[1]] : [k, k === 'name' ? 1 : -1])}>{label}{sort[0] === k ? (sort[1] > 0 ? ' ↑' : ' ↓') : ''}</button></th>;
   const apply = (text) => {
@@ -67,7 +68,7 @@ export default function Pool({ players, mode, type, patchPlayer, setPlayers }) {
                 <button type="button" aria-pressed={!!p.lock} aria-label={`Lock ${p.name}`} title="Lock into every lineup" onClick={() => patchPlayer(p.id, { lock: !p.lock, out: false })}><svg viewBox="0 0 16 16"><path d="M5 7V5a3 3 0 0 1 6 0v2M3.5 7h9v6.5h-9z" /></svg></button>
                 <button type="button" aria-pressed={!!p.out} aria-label={`Exclude ${p.name}`} title="Exclude from every lineup" onClick={() => patchPlayer(p.id, { out: !p.out, lock: false })}><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" /></svg></button>
               </td>
-              <td className="name"><b>{p.name}</b>{p.status && <em>{p.status}</em>}<span><i className={p.pos}>{p.pos}</i> {p.team} {p.game.startsWith(`${p.team}@`) ? '@' : 'vs'} {p.opp}</span></td>
+              <td className="name"><b>{p.name}</b>{p.status && <em>{p.status}</em>}<span><i className={p.pos}>{posText(p)}</i> {p.team} {p.game.startsWith(`${p.team}@`) ? '@' : 'vs'} {p.opp}</span></td>
               <td>{money(p.salary)}</td>
               <td><Num label={`Projection for ${p.name}`} value={p.proj} onSave={(v) => patchPlayer(p.id, { proj: v ?? 0, floor: null, ceil: null, boost: null })} /></td>
               {extra.map((k) => <td key={k} className={k === 'lev' ? (p.lev > 2 ? 'up' : p.lev < -2 ? 'down' : '') : k}>{COL[k].show(COL[k].get(p))}</td>)}
@@ -82,7 +83,7 @@ export default function Pool({ players, mode, type, patchPlayer, setPlayers }) {
 
       <dialog ref={dlg} aria-labelledby="imp-h">
         <h2 id="imp-h">Import projections</h2>
-        <p>The first row needs a <b>Name</b> column and a <b>Proj</b> or <b>Own</b> column. <b>Floor</b>, <b>Ceiling</b> and <b>Team</b> are optional. Most CSV exports work as they are, including the one from <a href="https://www.dailyfantasyfuel.com/nfl/projections/">Daily Fantasy Fuel</a>.</p>
+        <p>The first row needs a <b>Name</b> column and a <b>Proj</b> or <b>Own</b> column. <b>Floor</b>, <b>Ceiling</b> and <b>Team</b> are optional. Most CSV exports work as they are, including the one from <a href={`https://www.dailyfantasyfuel.com/${sport}/projections/`}>Daily Fantasy Fuel</a>.</p>
         <label htmlFor="proj-file">Choose a CSV file</label>
         <input id="proj-file" type="file" accept=".csv,.txt,text/csv" onChange={async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) apply(await f.text()); }} />
         <label htmlFor="proj-text">Or paste rows from a spreadsheet</label>

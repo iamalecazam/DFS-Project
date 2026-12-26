@@ -1,10 +1,10 @@
 // Lineup builder: every lineup is an exact integer program solved by HiGHS.
-import { BASE, FLEX_POS, CAPTAIN_X, captainSalary } from './rules.js';
+import { BASE, FLEX_POS, CAPTAIN_X, captainSalary, rosterSize, slotLimits, slotTakes, onlyIn, posOf } from './rules.js';
 import { rng, outcomeModel } from './stats.js';
 import { auditLineup } from './audit.js';
 
 const num = (v) => { const r = Math.round(v * 1e4) / 1e4; return Object.is(r, -0) ? 0 : r; };
-const expr = (terms) => terms.filter(([c]) => num(c) !== 0)
+export const expr = (terms) => terms.filter(([c]) => num(c) !== 0)
   .map(([c, v]) => `${c < 0 ? '-' : '+'} ${Math.abs(num(c))} ${v}`).join('\n ');
 const isPass = (p) => p.pos === 'WR' || p.pos === 'TE';
 const isSkill = (p) => isPass(p) || p.pos === 'RB';
@@ -14,12 +14,12 @@ export function eligible(players, s) {
 }
 export const baseScore = (p, s) => {
   const f = s.floorW / 100, c = s.ceilW / 100;
-  return p.proj * (1 - f - c) + p.floorV * f + p.ceilV * c - (s.fade / 100) * 0.15 * p.ownV;
+  return p.proj * (1 - f - c) + p.floorV * f + p.ceilV * c - (s.fade / 100) * 0.15 * (s.fadeX ?? 1) * p.ownV;
 };
 
 // ctx: { site, type, pool, s, scores, prev, blocked:Set, forced:Set, skip:Set }
 export function buildModel({ site, type, pool, s, scores, prev = [], blocked = new Set(), forced = new Set(), skip = new Set() }) {
-  const showdown = type === 'showdown';
+  const showdown = type === 'showdown', nba = site.sport === 'nba', size = rosterSize(site, type);
   const ids = pool.map((_, i) => i);
   const rows = [], bins = [], unit = [];
   const add = (terms, op, rhs) => {
@@ -45,15 +45,16 @@ export function buildModel({ site, type, pool, s, scores, prev = [], blocked = n
     teams.forEach((t) => add(sum((p) => p.team === t), '>=', 1));
     if (teams.length < 2) add([], '>=', 1);
   } else {
-    add(sum(() => true), '=', 9);
-    for (const pos of ['QB', 'RB', 'WR', 'TE', 'DST']) {
+    add(sum(() => true), '=', size);
+    if (nba) slotLimits(site.classic.slots).forEach(({ set, max }) => add(sum((p) => onlyIn(p, set)), '<=', max));
+    else for (const pos of ['QB', 'RB', 'WR', 'TE', 'DST']) {
       add(sum((p) => p.pos === pos), '>=', BASE[pos]);
       add(sum((p) => p.pos === pos), '<=', BASE[pos] + (FLEX_POS.includes(pos) && s.flex.includes(pos) ? 1 : 0));
     }
     teams.forEach((t) => add(sum((p) => p.team === t), '<=', site.classic.maxPerTeam));
     games.forEach((g) => add(sum((p) => p.game === g), '<=', site.classic.maxPerGame));
     if (s.maxGame && !skip.has('game')) games.forEach((g) => add(sum((p) => p.game === g), '<=', s.maxGame));
-    if (s.oneRbPerTeam && !skip.has('rb')) teams.forEach((t) => add(sum((p) => p.team === t && p.pos === 'RB'), '<=', 1));
+    if (!nba && s.oneRbPerTeam && !skip.has('rb')) teams.forEach((t) => add(sum((p) => p.team === t && p.pos === 'RB'), '<=', 1));
     if (!skip.has('dst')) ids.filter((i) => pool[i].pos === 'DST').forEach((d) => {
       add([...sum((p) => p.team === pool[d].opp && p.pos !== 'DST'), [8 - s.maxVsDst, `x${d}`]], '<=', 8);
     });
@@ -92,7 +93,6 @@ export function buildModel({ site, type, pool, s, scores, prev = [], blocked = n
     else if (blocked.has(p.id)) add(u(i), '<=', 0);
     else if (forced.has(p.id)) add(u(i), '=', 1);
   });
-  const size = showdown ? site.showdown.size : 9;
   const at = new Map(pool.map((p, i) => [p.id, i]));
   if (!skip.has('unique')) prev.forEach((l) => add(l.ids.filter((id) => at.has(id)).flatMap((id) => u(at.get(id))), '<=', size - s.uniques));
 
@@ -105,11 +105,31 @@ export function arrange(picks, site, type, captain) {
     const rest = picks.filter((p) => p !== captain).sort((a, b) => b.salary - a.salary);
     return [captain, ...rest].map((p, i) => ({ slot: i ? site.showdown.flex : site.showdown.captain, id: p.id }));
   }
+  if (site.sport === 'nba') return arrangeHoops(picks, site.classic.slots);
   const by = (pos) => picks.filter((p) => p.pos === pos).sort((a, b) => b.salary - a.salary);
   const extraPos = FLEX_POS.find((pos) => by(pos).length > BASE[pos]);
   const flex = by(extraPos).reduce((a, b) => ((b.start ?? 0) >= (a.start ?? 0) ? b : a));
   const queue = Object.fromEntries(Object.keys(BASE).map((pos) => [pos, by(pos).filter((p) => p !== flex)]));
   return site.classic.slots.map((slot) => ({ slot, id: (slot === 'FLEX' ? flex : queue[slot === 'DEF' ? 'DST' : slot].shift()).id }));
+}
+
+// Fill basketball slots so the latest tip-offs sit in the slots that take the most positions, for late swap.
+export function arrangeHoops(picks, slots) {
+  const ps = [...picks].sort((a, b) => (a.start ?? 0) - (b.start ?? 0) || b.salary - a.salary), n = slots.length;
+  const best = Array(1 << n).fill(-1), from = Array(1 << n).fill(-1);
+  best[0] = 0;
+  for (let m = 0, k; m < 1 << n; m++) { // the first k players fill the slot set m
+    if (best[m] < 0) continue;
+    k = 0; for (let x = m; x; x &= x - 1) k++;
+    if (k < n) slots.forEach((slot, j) => {
+      const takes = slotTakes(slot), to = m | (1 << j), v = best[m] + k * takes.length;
+      if (to !== m && posOf(ps[k]).some((q) => takes.includes(q)) && v > best[to]) { best[to] = v; from[to] = j; }
+    });
+  }
+  const out = Array(n); let m = (1 << n) - 1;
+  if (best[m] < 0) throw new Error('These players do not fit the roster slots.');
+  for (let k = n - 1; k >= 0; k--) { const j = from[m]; out[j] = { slot: slots[j], id: ps[k].id }; m ^= 1 << j; }
+  return out;
 }
 
 const RELAX = [
@@ -126,7 +146,7 @@ function solveOnce(highs, ctx) {
   const cap = type === 'showdown' ? pool.find((_, i) => on(`c${i}`)) : null;
   const picks = pool.filter((_, i) => on(`x${i}`) || on(`c${i}`));
   // A time-limited solve may stop with no solution, so check the lineup is complete.
-  return picks.length === (type === 'showdown' ? 6 : 9) && (type !== 'showdown' || cap) && r.Status !== 'Infeasible' ? { picks, cap } : null;
+  return picks.length === rosterSize(ctx.site, type) && (type !== 'showdown' || cap) && r.Status !== 'Infeasible' ? { picks, cap } : null;
 }
 
 // How often is each player in the best lineup? Re-solves the slate under many simulated outcomes.
@@ -148,13 +168,13 @@ export async function optimalRates({ highs, site, type, players, s, draws = 100,
 export async function optimize({ highs, site, type, players, s, onProgress = () => {} }) {
   const pool = eligible(players, s);
   const lineups = [], notes = [], byId = new Map(pool.map((p) => [p.id, p]));
-  if (pool.length < 9 - (type === 'showdown' ? 3 : 0)) return { lineups, notes: ['Not enough players have projections. Import projections or lower the minimum projection.'] };
+  if (pool.length < rosterSize(site, type)) return { lineups, notes: ['Not enough players have projections. Import projections or lower the minimum projection.'] };
   const used = new Map(), n = s.count;
   const model = outcomeModel(pool, rng(s.seed * 7919 + 13));
   const base = pool.map((p) => baseScore(p, s));
   const maxOf = (p) => Math.max(1, Math.floor((n * Math.min(p.maxExp ?? 100, s.maxExp)) / 100 + 1e-9));
   const minOf = (p) => Math.min(n, Math.ceil((n * (p.minExp ?? 0)) / 100 - 1e-9));
-  const size = type === 'showdown' ? 6 : 9;
+  const size = rosterSize(site, type);
   const tooClose = (ids, l) => l.ids.filter((id) => ids.has(id)).length > size - s.uniques;
   // Add "differs from lineup N" rows only once a solution breaks them. Same optimum, much smaller models.
   const solve = (ctx) => {
@@ -201,8 +221,7 @@ export async function optimize({ highs, site, type, players, s, onProgress = () 
   return { lineups, notes };
 }
 
-export function summarize(picks, site, type, cap) {
-  const slots = arrange(picks, site, type, cap);
+export function summarize(picks, site, type, cap, slots = arrange(picks, site, type, cap)) {
   const x = (p) => (p === cap ? CAPTAIN_X : 1);
   const tot = (f) => picks.reduce((a, p) => a + f(p) * x(p), 0);
   return {
@@ -215,6 +234,7 @@ export function summarize(picks, site, type, cap) {
 function stackLabel(picks, type) {
   const teams = {};
   picks.filter((p) => type === 'showdown' || p.pos !== 'DST').forEach((p) => { teams[p.team] = (teams[p.team] ?? 0) + 1; });
+  if (type === 'classic' && picks[0].elig) return Object.entries(teams).filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1]).map(([t, n]) => `${t} ${n}`).join(', ') || 'No teammates';
   if (type === 'showdown') return Object.entries(teams).sort((a, b) => b[1] - a[1]).map(([t, n]) => `${t} ${n}`).join(' / ');
   const qb = picks.find((p) => p.pos === 'QB');
   const mates = picks.filter((p) => p.team === qb.team && isSkill(p)).length;

@@ -1,5 +1,5 @@
 // Contest simulator: draws a field from ownership, plays the slate out many times, pays prizes.
-import { CAPTAIN_X, captainSalary, FLEX_POS } from './rules.js';
+import { CAPTAIN_X, captainSalary, FLEX_POS, rosterSize, slotLimits, onlyIn } from './rules.js';
 import { rng, outcomeModel, budgetTilt } from './stats.js';
 
 export const CONTESTS = {
@@ -41,11 +41,14 @@ export function buildField(pool, site, type, count, rand) {
   const all = pool.map((_, i) => i), field = [];
   const of = (pos) => all.filter((i) => pos.includes(pool[i].pos));
   const wt = (i, t) => Math.max(0.05, pool[i].ownV) * Math.exp((-t * pool[i].salary) / 1000);
-  const slots = type === 'showdown' ? [[all, 6.5]] : [[of(['QB']), 1], [of(['RB']), 2], [of(['WR']), 3], [of(['TE']), 1], [of(FLEX_POS), 1], [of(['DST']), 1]];
+  const nba = site.sport === 'nba', size = rosterSize(site, type);
+  // For each limit on position-locked players, which players count towards it.
+  const limits = nba ? slotLimits(site.classic.slots).map(({ set, max }) => ({ max, has: pool.map((p) => onlyIn(p, set)) })) : [];
+  const slots = type === 'showdown' ? [[all, 6.5]] : nba ? [[all, size]] : [[of(['QB']), 1], [of(['RB']), 2], [of(['WR']), 3], [of(['TE']), 1], [of(FLEX_POS), 1], [of(['DST']), 1]];
   const tilt = budgetTilt((t) => slots.reduce((a, [g, n]) => a + (n * g.reduce((x, i) => x + wt(i, t) * pool[i].salary, 0)) / (g.reduce((x, i) => x + wt(i, t), 0) || 1), 0), site.cap * 0.985);
   const w = (i) => wt(i, tilt);
-  const pick = Object.fromEntries(['QB', 'RB', 'WR', 'TE', 'DST'].map((q) => [q, picker(of([q]), w, rand)]));
-  const flex = picker(of(FLEX_POS), w, rand), any = picker(all, w, rand);
+  const pick = nba ? {} : Object.fromEntries(['QB', 'RB', 'WR', 'TE', 'DST'].map((q) => [q, picker(of([q]), w, rand)]));
+  const flex = nba ? null : picker(of(FLEX_POS), w, rand), any = picker(all, w, rand);
   const cptW = picker(all, (i) => w(i) * Math.max(0.5, pool[i].proj), rand);
   const mates = new Map(of(['QB']).map((q) => {
     const c = all.filter((i) => pool[i].team === pool[q].team && ['WR', 'TE'].includes(pool[i].pos));
@@ -59,6 +62,16 @@ export function buildField(pool, site, type, count, rand) {
       ids = [cptW()];
       for (let g = 0; ids.length < 6 && g < 60; g++) { const i = any(); if (!ids.includes(i)) ids.push(i); }
       if (ids.length < 6 || new Set(ids.map((i) => pool[i].team)).size < 2) continue;
+    } else if (nba) {
+      ids = [];
+      const t = {}, gm = {}, used = limits.map(() => 0);
+      for (let g = 0; ids.length < size && g < 80; g++) {
+        const i = any(), p = pool[i];
+        if (ids.includes(i) || t[p.team] >= site.classic.maxPerTeam || gm[p.game] >= site.classic.maxPerGame || limits.some((l, k) => l.has[i] && used[k] >= l.max)) continue;
+        ids.push(i); t[p.team] = (t[p.team] ?? 0) + 1; gm[p.game] = (gm[p.game] ?? 0) + 1;
+        limits.forEach((l, k) => { used[k] += l.has[i]; });
+      }
+      if (ids.length < size) continue;
     } else {
       const q = pick.QB(), need = { RB: 2, WR: 3, TE: 1 };
       ids = [q];
@@ -84,7 +97,7 @@ export function simulate({ site, type, players, lineups, contest, size, sims = 2
   const pool = players.filter((p) => inMine.has(p.id) || (!p.out && p.proj >= 2 && p.salary > 0));
   const at = new Map(pool.map((p, i) => [p.id, i]));
   const rand = rng(seed), cfg = CONTESTS[contest], h2h = contest === 'h2h';
-  const n = lineups.length, L = type === 'showdown' ? 6 : 9;
+  const n = lineups.length, L = rosterSize(site, type);
   const fieldN = h2h ? 1000 : Math.max(1, size - n); // head-to-head averages over 1,000 opponents
   const total = h2h ? 2 : fieldN + n;
   const field = buildField(pool, site, type, fieldN, rand);

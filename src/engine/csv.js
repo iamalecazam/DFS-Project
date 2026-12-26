@@ -1,4 +1,6 @@
 // Reads DraftKings / FanDuel salary files and projection files; writes upload files.
+import { SPORTS } from './rules.js';
+
 export function parseCsv(text) {
   const rows = []; let row = [], cell = '', q = false;
   const t = text.replace(/^\ufeff/, '');
@@ -17,11 +19,28 @@ export function parseCsv(text) {
 const toNum = (v) => { const x = parseFloat(String(v ?? '').replace(/[$,%]/g, '')); return Number.isFinite(x) ? x : null; };
 const DEF = new Set(['DST', 'DEF', 'D']);
 const posOf = (v) => { const p = v.toUpperCase().split('/')[0]; return DEF.has(p) ? 'DST' : p; };
+// Every basketball position a player can fill, such as "PG/SG". Empty for other sports.
+const eligOf = (v) => [...new Set(v.toUpperCase().split(/[/,\s]+/))].filter((x) => SPORTS.nba.pos.includes(x));
+const isHoops = (list) => list.filter((p) => p.elig.length).length > list.length / 2;
+// Keeps the players who belong to the file's sport. Only basketball players carry `elig`.
+const forSport = (list, nba) => list.flatMap(({ elig, ...p }) => (nba ? (elig.length ? [{ ...p, pos: elig[0], elig }] : []) : SPORTS.nfl.pos.includes(p.pos) ? [p] : []));
 export const OUT = new Set(['O', 'IR', 'D', 'OUT', 'PUP', 'NFI', 'SUSP', 'NA']);
 
 function startOf(info) { // "KC@BUF 09/13/2026 01:00PM ET"
   const m = info.match(/(\d\d)\/(\d\d)\/(\d{4}) (\d\d):(\d\d)(AM|PM)/);
   return m ? Date.UTC(+m[3], m[1] - 1, +m[2], (+m[4] % 12) + (m[6] === 'PM' ? 12 : 0), +m[5]) : 0;
+}
+
+// The entries file DraftKings offers under Edit Entries has your lineups on the left and the player list on the right.
+// Players whose games have started read "Name (ID) (LOCKED)".
+function readEntries(rows) {
+  const head = rows[0];
+  if (head[0] !== 'Entry ID') return [];
+  const from = head.indexOf('Entry Fee') + 1, blank = head.findIndex((c, i) => i >= from && (!c || c === 'Instructions')), to = blank < 0 ? head.length : blank;
+  return rows.slice(1).filter((r) => /^\d+$/.test(r[0] ?? '')).map((r) => {
+    const cells = r.slice(from, to);
+    return { info: r.slice(0, from), head: head.slice(0, to), cells, ids: cells.map((c) => c.match(/\((\d+)\)/)?.[1] ?? '') };
+  }).filter((e) => e.ids.length && e.ids.every(Boolean));
 }
 
 export function importSalaries(text) {
@@ -36,18 +55,18 @@ export function importSalaries(text) {
     const salary = toNum(g('Salary'));
     if (!salary) continue;
     if (site === 'dk') {
-      const slot = g('Roster Position'), info = g('Game Info'), teams = info.split(' ')[0].split('@');
+      const slot = g('Roster Position'), info = g('Game Info'), matchup = info.split(' ')[0], teams = matchup.includes('@') ? matchup.split('@') : [];
       const team = g('TeamAbbrev'), key = `${g('Name')}|${team}|${g('Position')}`;
       if (/CPT/.test(slot)) { type = 'showdown'; players.set(key, { ...players.get(key), cptId: g('ID') }); continue; }
       players.set(key, {
-        ...players.get(key), id: g('ID'), name: g('Name'), pos: posOf(g('Position')), team,
-        opp: teams.find((x) => x !== team) ?? '', game: info.split(' ')[0] || team, start: startOf(info), salary, proj: toNum(g('AvgPointsPerGame')) ?? 0,
+        ...players.get(key), id: g('ID'), name: g('Name'), pos: posOf(g('Position')), elig: eligOf(g('Position')), team,
+        opp: teams.find((x) => x !== team) ?? '', game: teams.length ? matchup : team, start: startOf(info), ...(/in progress|final/i.test(info) ? { live: true } : {}), salary, proj: toNum(g('AvgPointsPerGame')) ?? 0,
       });
     } else {
       const status = g('Injury Indicator').toUpperCase(), pos = posOf(g('Position'));
       if (/MVP/i.test(g('Roster Position'))) type = 'showdown';
       players.set(g('Id') || g('ID'), {
-        id: g('Id') || g('ID'), name: g('Nickname') || `${g('First Name')} ${g('Last Name')}`.trim(), pos,
+        id: g('Id') || g('ID'), name: g('Nickname') || `${g('First Name')} ${g('Last Name')}`.trim(), pos, elig: eligOf(g('Position')),
         team: g('Team'), opp: g('Opponent'), game: g('Game'), start: 0, salary, proj: toNum(g('FPPG')) ?? 0, status, out: OUT.has(status),
       });
     }
@@ -55,14 +74,15 @@ export function importSalaries(text) {
   const list = [...players.values()].filter((p) => p.id);
   if (site === 'fd' && new Set(list.map((p) => p.game)).size === 1) type = 'showdown';
   if (!list.length) throw new Error('The file has the right columns but no players.');
-  const known = list.filter((p) => ['QB', 'RB', 'WR', 'TE', 'K', 'DST', 'FB'].includes(p.pos));
-  if (known.length < list.length / 2) throw new Error('This looks like another sport. Only NFL slates are supported.');
-  known.forEach((p) => { if (p.pos === 'FB') p.pos = 'RB'; });
-  return { site, type, players: known };
+  list.forEach((p) => { if (p.pos === 'FB') p.pos = 'RB'; });
+  const nba = isHoops(list), known = forSport(list, nba);
+  if (known.length < list.length / 2) throw new Error('This looks like another sport. Only NFL and NBA slates are supported.');
+  return { sport: nba ? 'nba' : 'nfl', site, type, players: known, entries: readEntries(rows) };
 }
 
 export const nameKey = (n) => n.toLowerCase().normalize('NFD').replace(/[^a-z ]/g, '').replace(/ (jr|sr|ii|iii|iv|v)$/, '').replace(/ /g, '');
-const TEAM = { JAC: 'JAX', LA: 'LAR', WSH: 'WAS', ARZ: 'ARI', BLT: 'BAL', CLV: 'CLE', HST: 'HOU', LVR: 'LV', GBP: 'GB', KCC: 'KC', NEP: 'NE', NOS: 'NO', SFO: 'SF', TBB: 'TB' };
+const TEAM = { JAC: 'JAX', LA: 'LAR', WSH: 'WAS', ARZ: 'ARI', BLT: 'BAL', CLV: 'CLE', HST: 'HOU', LVR: 'LV', GBP: 'GB', KCC: 'KC', NEP: 'NE', NOS: 'NO', SFO: 'SF', TBB: 'TB',
+  PHX: 'PHO', NYK: 'NY', GSW: 'GS', SAS: 'SA', NOP: 'NO', UTAH: 'UTA', BRK: 'BKN', CHO: 'CHA' };
 export const teamKey = (t) => { const x = (t ?? '').toUpperCase().replace(/^VS\.? /, '').replace(/[^A-Z]/g, ''); return TEAM[x] ?? x; };
 const COLS = {
   id: ['id', 'playerid', 'dkid', 'fdid'], name: ['name', 'player', 'playername', 'nickname'], first: ['firstname'], last: ['lastname'],
@@ -82,7 +102,7 @@ function readProjections(text) {
   const recs = rows.slice(1).map((r) => {
     const g = (k) => (at[k] < 0 ? '' : r[at[k]] ?? ''), n = (k) => toNum(g(k));
     return {
-      site: g('site').toLowerCase(), id: g('id'), name: g('name') || `${g('first')} ${g('last')}`.trim(), team: teamKey(g('team')), opp: teamKey(g('opp')), pos: posOf(g('pos')),
+      site: g('site').toLowerCase(), id: g('id'), name: g('name') || `${g('first')} ${g('last')}`.trim(), team: teamKey(g('team')), opp: teamKey(g('opp')), pos: posOf(g('pos')), elig: eligOf(g('pos')),
       status: at.status < 0 ? null : g('status').toUpperCase(), salary: n('salary'), proj: n('proj'), floor: n('floor'), ceil: n('ceil'), own: n('own'),
       total: n('total'), spread: n('spread'), implied: n('implied'), alts: { proj: n('proj'), l5: n('l5'), l10: n('l10'), szn: n('szn') },
     };
@@ -131,21 +151,23 @@ export function importSlate(text) {
     let f = null;
     try { f = readProjections(text); } catch { throw e; }
     if (!f.full) throw e;
-    const recs = f.recs.filter((r) => r.salary > 0 && ['QB', 'RB', 'WR', 'TE', 'K', 'DST'].includes(r.pos));
+    const nba = isHoops(f.recs), recs = forSport(f.recs.filter((r) => r.salary > 0), nba);
     if (!recs.some((r) => r.proj > 0 && !OUT.has(r.status))) {
       throw new Error('Every player in this file is injured or has no projection. The download only includes rows shown on the page, so clear the filters, pick the full slate, let it load, and download again.');
     }
-    // Without a site column, go by price: FanDuel starts at $4,000 ($3,000 for defenses) and DraftKings goes lower.
+    // Without a site column, go by price. Basketball starts at $3,500 on FanDuel and $3,000 on DraftKings. In football FanDuel starts at
+    // $4,000 ($3,000 for defenses) and DraftKings goes lower.
     const named = { draftkings: 'dk', fanduel: 'fd' }[recs[0].site];
-    const site = named ?? (recs.some((r) => r.salary < (r.pos === 'DST' ? 3000 : 4000)) ? 'dk' : 'fd');
+    const site = named ?? (recs.some((r) => r.salary < (nba ? 3500 : r.pos === 'DST' ? 3000 : 4000)) ? 'dk' : 'fd');
     const players = recs.map((r) => ({
       id: `name:${nameKey(r.name)}:${r.team}:${r.pos}`, name: r.pos === 'DST' && nameKey(r.name) === r.team.toLowerCase() ? `${r.team} Defense` : r.name,
-      pos: r.pos, team: r.team, opp: r.opp, game: [r.team, r.opp].sort().join('-'), start: 0, salary: r.salary, proj: r.proj ?? 0, own: r.own, floor: r.floor, ceil: r.ceil, ...extras(r, f.form),
+      pos: r.pos, ...(nba ? { elig: r.elig } : {}), team: r.team, opp: r.opp, game: [r.team, r.opp].sort().join('-'), start: 0, salary: r.salary, proj: r.proj ?? 0, own: r.own, floor: r.floor, ceil: r.ceil, ...extras(r, f.form),
     }));
     const type = new Set(players.map((p) => p.game)).size === 1 ? 'showdown' : 'classic';
-    return { site, type, players: [...new Map(players.map((p) => [p.id, p])).values()], noIds: true, guessed: !named };
+    return { sport: nba ? 'nba' : 'nfl', site, type, players: [...new Map(players.map((p) => [p.id, p])).values()], noIds: true, guessed: !named };
   }
 }
+const hasMatchup = (p) => /[@-]/.test(p.game);
 // Keep projections and edits when the site's own salary file (with IDs) replaces a slate without them.
 export function carryOver(from, to) {
   const find = matcher(from), ids = new Map(); let n = 0;
@@ -155,7 +177,8 @@ export function carryOver(from, to) {
     n++;
     if (o.salary === p.salary) ids.set(o.id, p.id);
     const { proj, floor, ceil, own, alts, total, implied, lock, minExp, maxExp, news, newsOut, boost } = o;
-    return { ...p, proj, floor, ceil, own, alts, total, implied, lock, minExp, maxExp, news, newsOut, boost, status: o.status || p.status, out: o.out || p.out };
+    const game = !hasMatchup(p) && o.game ? { game: o.game, opp: o.opp, start: o.start } : {}; // DraftKings drops the matchup once a game starts
+    return { ...p, ...game, proj, floor, ceil, own, alts, total, implied, lock, minExp, maxExp, news, newsOut, boost, status: o.status || p.status, out: o.out || p.out };
   });
   return { players, matched: n, ids };
 }
@@ -168,8 +191,12 @@ export const withIds = (lineups, ids) => lineups.filter((l) => l.ids.every((i) =
 const esc = (v) => { const s = String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 export function exportUpload(lineups, players, siteKey, site, type) {
   const by = new Map(players.map((p) => [p.id, p]));
+  if (siteKey === 'dk' && lineups.length && lineups.every((l) => l.entry)) { // edited entries go back with their entry IDs, and locked cells exactly as they came
+    const rows = lineups.map((l) => [...l.entry.info, ...l.slots.map((q, i) => (l.entry.ids?.[i] === q.id ? l.entry.cells[i] : `${by.get(q.id).name} (${q.id})`))]);
+    return [lineups[0].entry.head, ...rows].map((r) => r.map(esc).join(',')).join('\n') + '\n';
+  }
   const head = type === 'classic' ? site.classic.slots : [site.showdown.captain, ...Array(5).fill(site.showdown.flex)];
-  if (type === 'showdown' && siteKey === 'fd') head.splice(0, 6, 'MVP - 1.5X Points', ...Array(5).fill('AnyFLEX'));
+  if (type === 'showdown' && siteKey === 'fd') head.splice(0, 6, 'MVP - 1.5X Points', ...Array(5).fill(site.sport === 'nba' ? 'UTIL' : 'AnyFLEX'));
   const cell = (q, i) => {
     const p = by.get(q.id), id = type === 'showdown' && !i && siteKey === 'dk' ? p.cptId ?? p.id : p.id;
     if (id.startsWith('name:')) return p.name;
