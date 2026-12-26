@@ -66,7 +66,7 @@ const TEAM = { JAC: 'JAX', LA: 'LAR', WSH: 'WAS', ARZ: 'ARI', BLT: 'BAL', CLV: '
 const teamKey = (t) => { const x = (t ?? '').toUpperCase().replace(/^VS\.? /, '').replace(/[^A-Z]/g, ''); return TEAM[x] ?? x; };
 const COLS = {
   id: ['id', 'playerid', 'dkid', 'fdid'], name: ['name', 'player', 'playername', 'nickname'], first: ['firstname'], last: ['lastname'],
-  team: ['team', 'tm', 'teamabbrev'], opp: ['opp', 'opponent'], pos: ['position', 'pos'], salary: ['salary'], status: ['injurystatus', 'injury', 'status', 'inj'],
+  team: ['team', 'tm', 'teamabbrev'], opp: ['opp', 'opponent'], pos: ['position', 'pos'], salary: ['salary'], site: ['site'], status: ['injurystatus', 'injury', 'status', 'inj'],
   proj: ['ppgprojection', 'proj', 'projection', 'projectedpoints', 'projpts', 'fpts', 'points', 'median', 'projectedfpts', 'avg'],
   floor: ['floor'], ceil: ['ceil', 'ceiling'], own: ['ownershipprojection', 'own', 'ownership', 'projown', 'projectedownership', 'pown', 'ownershipproj'],
   spread: ['spread'], total: ['overunder', 'total'], implied: ['impliedteamscore', 'impliedtotal'], l5: ['lfppgavg5'], l10: ['lfppgavg10'], szn: ['sznfppgavg'],
@@ -82,7 +82,7 @@ function readProjections(text) {
   const recs = rows.slice(1).map((r) => {
     const g = (k) => (at[k] < 0 ? '' : r[at[k]] ?? ''), n = (k) => toNum(g(k));
     return {
-      id: g('id'), name: g('name') || `${g('first')} ${g('last')}`.trim(), team: teamKey(g('team')), opp: teamKey(g('opp')), pos: posOf(g('pos')),
+      site: g('site').toLowerCase(), id: g('id'), name: g('name') || `${g('first')} ${g('last')}`.trim(), team: teamKey(g('team')), opp: teamKey(g('opp')), pos: posOf(g('pos')),
       status: at.status < 0 ? null : g('status').toUpperCase(), salary: n('salary'), proj: n('proj'), floor: n('floor'), ceil: n('ceil'), own: n('own'),
       total: n('total'), spread: n('spread'), implied: n('implied'), alts: { proj: n('proj'), l5: n('l5'), l10: n('l10'), szn: n('szn') },
     };
@@ -134,14 +134,15 @@ export function importSlate(text) {
     if (!recs.some((r) => r.proj > 0 && !OUT.has(r.status))) {
       throw new Error('Every player in this file is injured or has no projection. The download only includes rows shown on the page, so clear the filters, pick the full slate, let it load, and download again.');
     }
-    // FanDuel prices start at $4,000 ($3,000 for defenses). DraftKings goes lower.
-    const site = recs.some((r) => r.salary < (r.pos === 'DST' ? 3000 : 4000)) ? 'dk' : 'fd';
+    // Without a site column, go by price: FanDuel starts at $4,000 ($3,000 for defenses) and DraftKings goes lower.
+    const named = { draftkings: 'dk', fanduel: 'fd' }[recs[0].site];
+    const site = named ?? (recs.some((r) => r.salary < (r.pos === 'DST' ? 3000 : 4000)) ? 'dk' : 'fd');
     const players = recs.map((r) => ({
       id: `name:${nameKey(r.name)}:${r.team}:${r.pos}`, name: r.pos === 'DST' && nameKey(r.name) === r.team.toLowerCase() ? `${r.team} Defense` : r.name,
       pos: r.pos, team: r.team, opp: r.opp, game: [r.team, r.opp].sort().join('-'), start: 0, salary: r.salary, proj: r.proj ?? 0, own: r.own, floor: r.floor, ceil: r.ceil, ...extras(r, f.form),
     }));
     const type = new Set(players.map((p) => p.game)).size === 1 ? 'showdown' : 'classic';
-    return { site, type, players: [...new Map(players.map((p) => [p.id, p])).values()], noIds: true };
+    return { site, type, players: [...new Map(players.map((p) => [p.id, p])).values()], noIds: true, guessed: !named };
   }
 }
 // Keep projections and edits when the site's own salary file (with IDs) replaces a slate without them.

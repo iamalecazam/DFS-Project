@@ -65,3 +65,9 @@ test('rows pasted from a spreadsheet or web table load as a slate', () => {
   const r = importSlate('Player\tPos\tTeam\tOpp\tSalary\tProj\tOwn\nA Bee\tQB\tKC\t@BUF\t$6,900\t21.8\t13%\nC Dee\tWR\tNYJ\tvs MIA\t$3,500\t9.1\t4%');
   assert.deepEqual([r.site, r.type, r.players.map((p) => [p.name, p.opp, p.salary, p.own])], ['dk', 'classic', [['A Bee', 'BUF', 6900, 13], ['C Dee', 'MIA', 3500, 4]]]);
 });
+
+test('a site named in the file wins over guessing from salaries', () => {
+  const rows = 'Name,Pos,Team,Opp,Salary,Proj,Site\nA Bee,QB,KC,BUF,8000,20,SITE\nC Dee,WR,NYJ,MIA,7000,12,SITE';
+  assert.equal(importSlate(rows.replaceAll('SITE', 'draftkings')).site, 'dk');
+  assert.equal(importSlate(rows.replaceAll('SITE', 'fanduel')).site, 'fd');
+});

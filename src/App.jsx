@@ -3,6 +3,7 @@ import { SITES, presetsFor } from './engine/rules.js';
 import { derive } from './engine/stats.js';
 import { sampleSlate } from './engine/sample.js';
 import { importSlate, importProjections, carryOver, exportUpload } from './engine/csv.js';
+import { bookmark } from './bookmarklet.js';
 import { loadState, saveState, runJob, cancelJob, saveFile } from './lib.js';
 import Settings from './Settings.jsx';
 import Pool from './Pool.jsx';
@@ -28,7 +29,7 @@ export default function App() {
   const [job, setJob] = useState(null); // { name, done, total }
   const [msg, setMsg] = useState(null); // { text, bad }
   const file = useRef(null), dlg = useRef(null), area = useRef(null);
-  const [bad, setBad] = useState('');
+  const [bad, setBad] = useState(''), [copied, setCopied] = useState('');
   const set = (patch) => setSt((o) => ({ ...o, ...(typeof patch === 'function' ? patch(o) : patch) }));
 
   useEffect(() => { const t = setTimeout(() => saveState(st), 300); return () => clearTimeout(t); }, [st]);
@@ -83,7 +84,7 @@ export default function App() {
           return true;
         }
       }
-      if (r.noIds) info += `The site was worked out from the salaries. This file has projections but no upload IDs, so import the ${SITES[r.site].name} salary file next. Your projections will carry over.`;
+      if (r.noIds) info += `${r.guessed ? 'The site was worked out from the salaries. ' : ''}You can build now and enter lineups by hand. To upload them instead, also import the ${SITES[r.site].name} salary file. Your projections will carry over.`;
       else {
         const c = old?.noIds ? carryOver(old.players, r.players) : null;
         if (c && c.matched >= r.players.length / 3) { r.players = c.players; info += `Projections carried over for ${c.matched} of them, and lineups can now be uploaded.`; }
@@ -130,6 +131,18 @@ export default function App() {
         <input ref={file} id="salary-file" type="file" accept=".csv,.txt,text/csv,text/plain" hidden onChange={async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) take(await f.text(), f.name); }} />
         <label htmlFor="slate-text">Or paste the rows here</label>
         <textarea id="slate-text" ref={area} rows="7" placeholder={'Player,Pos,Team,Opp,Salary,Proj,Own\nGrant Kessler,QB,HOU,IND,6900,21.8,13'} />
+        <details>
+          <summary>On an iPhone? Set up a one-tap copy</summary>
+          <p>Daily Fantasy Fuel's CSV button does not work on iPhones. This Safari bookmark copies the same players instead. You set it up once.</p>
+          <ol>
+            <li>Copy the bookmark code. <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(bookmark); setCopied('Copied.'); } catch { setCopied('Copying was blocked. Select all the code below and copy it.'); } }}>Copy code</button> <span role="status">{copied}</span>
+              <input id="bm-code" readOnly value={bookmark} aria-label="Bookmark code" onFocus={(e) => e.target.select()} /></li>
+            <li>In Safari, open any page, tap Share, then Add Bookmark. Name it Copy slate and save.</li>
+            <li>Open your bookmarks, tap Edit, tap Copy slate, and replace its address with the code.</li>
+            <li>On Daily Fantasy Fuel, log in (a free account shows every player) and open the projections for your site and slate.</li>
+            <li>Open your bookmarks and tap Copy slate, then tap Copy. Come back here and paste above.</li>
+          </ol>
+        </details>
         {bad && <p className="note" role="alert">{bad}</p>}
         <div><button type="button" onClick={() => take(area.current.value, 'Pasted slate')}>Load pasted rows</button><button type="button" onClick={() => dlg.current.close()}>Cancel</button></div>
       </dialog>
