@@ -28,7 +28,7 @@ export function importSalaries(text) {
   const rows = parseCsv(text);
   // DraftKings' lineup template keeps the player list to the right of blank columns, so find the header anywhere.
   const h = rows.findIndex((r) => r.includes('Salary') && (r.includes('Name + ID') || r.includes('FPPG')));
-  if (h < 0) throw new Error('This is not a DraftKings or FanDuel salary file. Download the player list from the contest page and try again.');
+  if (h < 0) throw new Error('This does not look like a slate. It needs a first row with column names, including Player, Pos, Team, Opp, Salary and Proj, or a DraftKings or FanDuel player list.');
   const head = rows[h], site = head.includes('FPPG') ? 'fd' : 'dk';
   const recs = rows.slice(h + 1).map((r) => (k) => { const i = head.indexOf(k); return i < 0 ? '' : r[i] ?? ''; });
   const players = new Map(); let type = 'classic';
@@ -63,7 +63,7 @@ export function importSalaries(text) {
 
 export const nameKey = (n) => n.toLowerCase().normalize('NFD').replace(/[^a-z ]/g, '').replace(/ (jr|sr|ii|iii|iv|v)$/, '').replace(/ /g, '');
 const TEAM = { JAC: 'JAX', LA: 'LAR', WSH: 'WAS', ARZ: 'ARI', BLT: 'BAL', CLV: 'CLE', HST: 'HOU', LVR: 'LV', GBP: 'GB', KCC: 'KC', NEP: 'NE', NOS: 'NO', SFO: 'SF', TBB: 'TB' };
-const teamKey = (t) => { const x = (t ?? '').toUpperCase().replace(/[^A-Z]/g, ''); return TEAM[x] ?? x; };
+const teamKey = (t) => { const x = (t ?? '').toUpperCase().replace(/^VS\.? /, '').replace(/[^A-Z]/g, ''); return TEAM[x] ?? x; };
 const COLS = {
   id: ['id', 'playerid', 'dkid', 'fdid'], name: ['name', 'player', 'playername', 'nickname'], first: ['firstname'], last: ['lastname'],
   team: ['team', 'tm', 'teamabbrev'], opp: ['opp', 'opponent'], pos: ['position', 'pos'], salary: ['salary'], status: ['injurystatus', 'injury', 'status', 'inj'],

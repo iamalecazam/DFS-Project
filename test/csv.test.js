@@ -24,7 +24,7 @@ test('FanDuel files import, and projections match on messy names', () => {
   assert.deepEqual([f.site, f.type, f.players[1].pos, f.players[1].out], ['fd', 'classic', 'DST', true]);
   const r = importProjections('Player,FPTS,Ceiling,Own%\nAl ODee,15.5,24,18%\nNobody,1,2,3', f.players);
   assert.deepEqual([r.matched, r.missed.length, r.players[0].proj, r.players[0].ceil, r.players[0].own], [1, 1, 15.5, 24, 18]);
-  assert.throws(() => importSalaries('a,b\n1,2'), /not a DraftKings/);
+  assert.throws(() => importSalaries('a,b\n1,2'), /does not look like a slate/);
 });
 
 const read = (f) => readFileSync(new URL(`./fixtures/${f}`, import.meta.url), 'utf8');
@@ -59,4 +59,9 @@ test('unpublished ownership is estimated, not read as zero', () => {
 test('a player cleared to play comes back into the pool', () => {
   const p = [{ id: '1', name: 'A Bee', pos: 'QB', team: 'KC', status: 'O', out: true }];
   assert.equal(importProjections('Name,Proj,Injury\nA Bee,20,', p).players[0].out, false);
+});
+
+test('rows pasted from a spreadsheet or web table load as a slate', () => {
+  const r = importSlate('Player\tPos\tTeam\tOpp\tSalary\tProj\tOwn\nA Bee\tQB\tKC\t@BUF\t$6,900\t21.8\t13%\nC Dee\tWR\tNYJ\tvs MIA\t$3,500\t9.1\t4%');
+  assert.deepEqual([r.site, r.type, r.players.map((p) => [p.name, p.opp, p.salary, p.own])], ['dk', 'classic', [['A Bee', 'BUF', 6900, 13], ['C Dee', 'MIA', 3500, 4]]]);
 });

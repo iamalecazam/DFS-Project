@@ -27,7 +27,8 @@ export default function App() {
   const [tab, setTab] = useState('players');
   const [job, setJob] = useState(null); // { name, done, total }
   const [msg, setMsg] = useState(null); // { text, bad }
-  const file = useRef(null);
+  const file = useRef(null), dlg = useRef(null), area = useRef(null);
+  const [bad, setBad] = useState('');
   const set = (patch) => setSt((o) => ({ ...o, ...(typeof patch === 'function' ? patch(o) : patch) }));
 
   useEffect(() => { const t = setTimeout(() => saveState(st), 300); return () => clearTimeout(t); }, [st]);
@@ -69,17 +70,17 @@ export default function App() {
   const rates = (draws) => start('Solving simulated slates', 'optimals', { s, draws }, (r) => set((o) => ({ optimals: { ...o.optimals, [buildKey]: r } })));
   const without = (o, key) => Object.fromEntries(Object.entries(o).filter(([k]) => !k.startsWith(key)));
 
-  const readFile = async (f) => {
-    if (!f) return;
+  // Returns true once a slate (or fresh projections for the loaded one) is in place.
+  const loadSlate = (text, label) => {
     try {
-      const text = await f.text(), r = importSlate(text), key = `${r.site}-${r.type}`, old = st.slates[key];
+      const r = importSlate(text), key = `${r.site}-${r.type}`, old = st.slates[key];
       let info = `Loaded ${r.players.length} players for ${SITES[r.site].name}. `;
       if (r.noIds && old?.name && !old.noIds) { // projections for a slate that is already loaded with upload IDs
         const m = importProjections(text, old.players);
         if (m.matched >= old.players.length / 3) {
           set((o) => ({ siteKey: r.site, type: r.type, slates: { ...o.slates, [key]: { ...old, players: m.players } } }));
           setTab('players'); setMsg({ text: `Updated projections for ${m.matched} players on your loaded ${SITES[r.site].name} slate.` });
-          return;
+          return true;
         }
       }
       if (r.noIds) info += `The site was worked out from the salaries. This file has projections but no upload IDs, so import the ${SITES[r.site].name} salary file next. Your projections will carry over.`;
@@ -89,14 +90,16 @@ export default function App() {
         else info += "Projections start as each player's season average, so add your own before you enter a contest.";
       }
       set((o) => ({
-        siteKey: r.site, type: r.type, slates: { ...o.slates, [key]: { name: f.name, players: r.players, noIds: r.noIds } },
+        siteKey: r.site, type: r.type, slates: { ...o.slates, [key]: { name: label, players: r.players, noIds: r.noIds } },
         builds: without(o.builds, key), optimals: without(o.optimals, key),
         settings: Object.fromEntries(Object.entries(o.settings).map(([k, v]) => [k, { ...v, groups: [] }])),
       }));
       setTab('players');
       setMsg({ text: info });
-    } catch (e) { setMsg({ text: e.message, bad: true }); }
+      return true;
+    } catch (e) { setBad(e.message); return false; }
   };
+  const take = (text, label) => { setBad(''); if (loadSlate(text, label)) { area.current.value = ''; dlg.current.close(); } };
   const resetSample = () => set((o) => {
     const { [slateKey]: _, ...slates } = o.slates;
     return { slates, builds: without(o.builds, slateKey), optimals: without(o.optimals, slateKey) };
@@ -116,10 +119,20 @@ export default function App() {
 
       <div className="slate">
         <p>{slate?.name ? <><b>{slate.name}</b>, {raw.length} players{slate.noIds ? ', no upload IDs' : ''}</> : <><b>Sample NFL slate.</b> Players, salaries and projections are invented.</>}</p>
-        <button type="button" onClick={() => file.current.click()}>Import slate CSV</button>
+        <button type="button" onClick={() => { setBad(''); dlg.current.showModal(); }}>Import slate</button>
         {slate && <button type="button" className="quiet" onClick={resetSample}>Back to sample</button>}
-        <input ref={file} id="salary-file" type="file" accept=".csv,text/csv" hidden onChange={(e) => { readFile(e.target.files[0]); e.target.value = ''; }} />
       </div>
+
+      <dialog ref={dlg} aria-labelledby="slate-h">
+        <h2 id="slate-h">Import a slate</h2>
+        <p>Use a projections file from <a href="https://www.dailyfantasyfuel.com/nfl/projections/">Daily Fantasy Fuel</a>, or the player list from a DraftKings or FanDuel contest page.</p>
+        <button type="button" className="build" onClick={() => file.current.click()}>Choose a CSV file</button>
+        <input ref={file} id="salary-file" type="file" accept=".csv,.txt,text/csv,text/plain" hidden onChange={async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) take(await f.text(), f.name); }} />
+        <label htmlFor="slate-text">Or paste the rows here</label>
+        <textarea id="slate-text" ref={area} rows="7" placeholder={'Player,Pos,Team,Opp,Salary,Proj,Own\nGrant Kessler,QB,HOU,IND,6900,21.8,13'} />
+        {bad && <p className="note" role="alert">{bad}</p>}
+        <div><button type="button" onClick={() => take(area.current.value, 'Pasted slate')}>Load pasted rows</button><button type="button" onClick={() => dlg.current.close()}>Cancel</button></div>
+      </dialog>
 
       <main>
         <aside>

@@ -14,7 +14,7 @@ npm run build    # writes dist/index.html, one self-contained file you can open 
 
 ## Use it
 
-1. Download a projections CSV from [Daily Fantasy Fuel](https://www.dailyfantasyfuel.com/nfl/projections/) (DraftKings or FanDuel tab, full slate, no filters) and press **Import slate CSV**. It brings projections, ownership, injuries and betting lines.
+1. Download a projections CSV from [Daily Fantasy Fuel](https://www.dailyfantasyfuel.com/nfl/projections/) (DraftKings or FanDuel tab, full slate, no filters) and press **Import slate**. It brings projections, ownership, injuries and betting lines.
 2. Download the player list from your contest page on DraftKings (`DKSalaries.csv`) or FanDuel and import it the same way. It adds the IDs that uploads need, and your projections carry over. Either order works. Any other CSV with `Name` and `Proj` columns goes through **Import projections**.
 3. Pick **Cash** or **GPP** and a preset, adjust the rules, and build.
 4. Check **Optimal rate** for players who are in the best lineup more often than they are owned.
