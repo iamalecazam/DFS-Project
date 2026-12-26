@@ -1,0 +1,155 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { SITES, presetsFor } from './engine/rules.js';
+import { derive } from './engine/stats.js';
+import { sampleSlate } from './engine/sample.js';
+import { importSlate, importProjections, carryOver, exportUpload } from './engine/csv.js';
+import { loadState, saveState, runJob, cancelJob, saveFile } from './lib.js';
+import Settings from './Settings.jsx';
+import Pool from './Pool.jsx';
+import Lineups from './Lineups.jsx';
+import Exposure from './Exposure.jsx';
+import Sim from './Sim.jsx';
+import Optimals from './Optimals.jsx';
+
+const TABS = [['players', 'Players'], ['lineups', 'Lineups'], ['exposure', 'Exposure'], ['optimals', 'Optimal rate'], ['sim', 'Contest sim']];
+const START = { theme: 'dark', siteKey: 'dk', type: 'classic', mode: 'gpp', slates: {}, settings: {}, builds: {}, optimals: {} };
+
+export function Seg({ label, options, value, onChange }) {
+  return (
+    <div className="seg" role="group" aria-label={label}>
+      {options.map(([v, text]) => <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)}>{text}</button>)}
+    </div>
+  );
+}
+
+export default function App() {
+  const [st, setSt] = useState(() => ({ ...START, ...loadState() }));
+  const [tab, setTab] = useState('players');
+  const [job, setJob] = useState(null); // { name, done, total }
+  const [msg, setMsg] = useState(null); // { text, bad }
+  const file = useRef(null);
+  const set = (patch) => setSt((o) => ({ ...o, ...(typeof patch === 'function' ? patch(o) : patch) }));
+
+  useEffect(() => { const t = setTimeout(() => saveState(st), 300); return () => clearTimeout(t); }, [st]);
+  useEffect(() => { document.documentElement.dataset.look = st.theme; }, [st.theme]);
+
+  const { siteKey, type, mode } = st, site = SITES[siteKey];
+  const slateKey = `${siteKey}-${type}`, buildKey = `${slateKey}-${mode}`;
+  const sample = useMemo(() => sampleSlate(siteKey, type), [siteKey, type]);
+  const slate = st.slates[slateKey], raw = slate?.players ?? sample;
+  const players = useMemo(() => derive(raw, site, type), [raw, site, type]);
+  const byId = useMemo(() => new Map(players.map((p) => [p.id, p])), [players]);
+  const rulesKey = `${type}-${mode}`, first = presetsFor(mode, type)[mode === 'cash' ? 'h2h' : 'mid'];
+  const s = { ...first, ...st.settings[rulesKey] }, build = st.builds[buildKey], lineups = build?.lineups ?? [];
+
+  const setS = (patch) => set((o) => ({ settings: { ...o.settings, [rulesKey]: { ...first, ...o.settings[rulesKey], ...patch } } }));
+  const setPlayers = (next) => set((o) => {
+    const cur = o.slates[slateKey];
+    return { slates: { ...o.slates, [slateKey]: { ...cur, name: cur?.name ?? null, players: next(cur?.players ?? sample) } } };
+  });
+  const patchPlayer = (id, patch) => setPlayers((ps) => ps.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+  const setBuild = (b) => set((o) => ({ builds: { ...o.builds, [buildKey]: b } }));
+
+  const start = async (name, kind, args, done) => {
+    setMsg(null); setJob({ name, done: 0, total: 0 });
+    try { done(await runJob(kind, { siteKey, type, players, ...args }, ([d, total]) => setJob({ name, done: d, total }))); }
+    catch (e) { if (e.message !== 'cancelled') setMsg({ text: e.message, bad: true }); }
+    setJob(null);
+  };
+  const optimize = () => start('Building lineups', 'optimize', { s }, (r) => {
+    setBuild({ lineups: r.lineups });
+    if (r.notes.length) setMsg({ text: r.notes.join(' '), bad: !r.lineups.length });
+    if (r.lineups.length) {
+      setTab('lineups');
+      if (window.innerWidth <= 860) setTimeout(() => document.querySelector('nav').scrollIntoView(), 50); // stacked layout: jump to the results
+    }
+  });
+  const simulate = (contest, size) => start('Simulating', 'simulate', { lineups, contest, size }, (sim) => setBuild({ lineups, sim }));
+
+  const rates = (draws) => start('Solving simulated slates', 'optimals', { s, draws }, (r) => set((o) => ({ optimals: { ...o.optimals, [buildKey]: r } })));
+  const without = (o, key) => Object.fromEntries(Object.entries(o).filter(([k]) => !k.startsWith(key)));
+
+  const readFile = async (f) => {
+    if (!f) return;
+    try {
+      const text = await f.text(), r = importSlate(text), key = `${r.site}-${r.type}`, old = st.slates[key];
+      let info = `Loaded ${r.players.length} players for ${SITES[r.site].name}. `;
+      if (r.noIds && old?.name && !old.noIds) { // projections for a slate that is already loaded with upload IDs
+        const m = importProjections(text, old.players);
+        if (m.matched >= old.players.length / 3) {
+          set((o) => ({ siteKey: r.site, type: r.type, slates: { ...o.slates, [key]: { ...old, players: m.players } } }));
+          setTab('players'); setMsg({ text: `Updated projections for ${m.matched} players on your loaded ${SITES[r.site].name} slate.` });
+          return;
+        }
+      }
+      if (r.noIds) info += `The site was worked out from the salaries. This file has projections but no upload IDs, so import the ${SITES[r.site].name} salary file next. Your projections will carry over.`;
+      else {
+        const c = old?.noIds ? carryOver(old.players, r.players) : null;
+        if (c && c.matched >= r.players.length / 3) { r.players = c.players; info += `Projections carried over for ${c.matched} of them, and lineups can now be uploaded.`; }
+        else info += "Projections start as each player's season average, so add your own before you enter a contest.";
+      }
+      set((o) => ({
+        siteKey: r.site, type: r.type, slates: { ...o.slates, [key]: { name: f.name, players: r.players, noIds: r.noIds } },
+        builds: without(o.builds, key), optimals: without(o.optimals, key),
+        settings: Object.fromEntries(Object.entries(o.settings).map(([k, v]) => [k, { ...v, groups: [] }])),
+      }));
+      setTab('players');
+      setMsg({ text: info });
+    } catch (e) { setMsg({ text: e.message, bad: true }); }
+  };
+  const resetSample = () => set((o) => {
+    const { [slateKey]: _, ...slates } = o.slates;
+    return { slates, builds: without(o.builds, slateKey), optimals: without(o.optimals, slateKey) };
+  });
+  const csv = () => exportUpload(lineups, players, siteKey, site, type);
+  const download = async () => { try { await saveFile(`${siteKey}-${mode}-lineups.csv`, csv()); } catch (e) { setMsg({ text: e?.message || 'The file was not saved. Use Copy instead.', bad: true }); } };
+  const copy = async () => { try { await navigator.clipboard.writeText(csv()); setMsg({ text: 'Lineups copied as CSV.' }); } catch { setMsg({ text: 'The browser blocked copying. Use Download instead.', bad: true }); } };
+
+  return (
+    <>
+      <header>
+        <h1>DFS Experience</h1>
+        <Seg label="Site" value={siteKey} onChange={(v) => set({ siteKey: v })} options={[['dk', 'DraftKings'], ['fd', 'FanDuel']]} />
+        <Seg label="Slate" value={type} onChange={(v) => set({ type: v })} options={[['classic', 'Main slate'], ['showdown', siteKey === 'dk' ? 'Showdown' : 'Single game']]} />
+        <button className="look" type="button" onClick={() => set({ theme: st.theme === 'dark' ? 'light' : 'dark' })}>{st.theme === 'dark' ? 'Light' : 'Dark'} mode</button>
+      </header>
+
+      <div className="slate">
+        <p>{slate?.name ? <><b>{slate.name}</b>, {raw.length} players{slate.noIds ? ', no upload IDs' : ''}</> : <><b>Sample NFL slate.</b> Players, salaries and projections are invented.</>}</p>
+        <button type="button" onClick={() => file.current.click()}>Import slate CSV</button>
+        {slate && <button type="button" className="quiet" onClick={resetSample}>Back to sample</button>}
+        <input ref={file} id="salary-file" type="file" accept=".csv,text/csv" hidden onChange={(e) => { readFile(e.target.files[0]); e.target.value = ''; }} />
+      </div>
+
+      <main>
+        <aside>
+          <div className="mode" role="group" aria-label="Contest type">
+            <button type="button" aria-pressed={mode === 'cash'} onClick={() => set({ mode: 'cash' })}><b>Cash</b><span>Safe floor, beat half the field</span></button>
+            <button type="button" aria-pressed={mode === 'gpp'} onClick={() => set({ mode: 'gpp' })}><b>GPP</b><span>Ceiling, stacks, low ownership</span></button>
+          </div>
+          <Settings key={buildKey} {...{ s, setS, mode, type, site, players, byId }} />
+          <div className="go">
+            {job ? (
+              <><progress max={job.total || 1} value={job.total ? job.done : undefined} aria-label={job.name} />
+                <div><span role="status">{job.name}{job.total ? `: ${job.done} of ${job.total}` : '…'}</span><button type="button" onClick={cancelJob}>Cancel</button></div></>
+            ) : <button type="button" className="build" onClick={optimize}>Build {s.count} {s.count === 1 ? 'lineup' : 'lineups'}</button>}
+          </div>
+        </aside>
+
+        <section>
+          <nav role="tablist">
+            {TABS.map(([k, label]) => <button key={k} role="tab" type="button" aria-selected={tab === k} onClick={() => setTab(k)}>{label}{k === 'lineups' && lineups.length ? ` (${lineups.length})` : ''}</button>)}
+          </nav>
+          {msg && <p className={msg.bad ? 'msg bad' : 'msg'} role={msg.bad ? 'alert' : 'status'}>{msg.text}<button type="button" aria-label="Dismiss" onClick={() => setMsg(null)}>×</button></p>}
+          {tab === 'players' && <Pool key={slateKey} {...{ players, mode, type, patchPlayer, setPlayers }} />}
+          {!['players', 'optimals'].includes(tab) && !lineups.length && <p className="empty">No {mode === 'cash' ? 'cash' : 'GPP'} lineups yet. Press Build and they will show up here.</p>}
+          {tab === 'lineups' && !!lineups.length && <Lineups {...{ lineups, byId, site, download, copy, noIds: slate?.noIds, sim: build.sim, remove: (key) => setBuild({ lineups: lineups.filter((l) => l.key !== key) }) }} />}
+          {tab === 'exposure' && !!lineups.length && <Exposure {...{ lineups, byId, type, site }} />}
+          {tab === 'optimals' && <Optimals {...{ data: st.optimals[buildKey], byId, type, site, busy: !!job, run: rates }} />}
+          {tab === 'sim' && !!lineups.length && <Sim key={buildKey} {...{ lineups, byId, mode, type, sim: build.sim, simulate, busy: !!job, keep: (n) => { const best = [...build.sim.lineups].sort((a, b) => b.roi - a.roi).slice(0, n).map((r) => r.key); setBuild({ lineups: best.map((k) => lineups.find((l) => l.key === k)) }); setTab('lineups'); } }} />}
+        </section>
+      </main>
+      <footer>Site rules can change, so check the contest page before you enter. Not affiliated with DraftKings or FanDuel. If gambling stops being fun, call 1-800-GAMBLER (US).</footer>
+    </>
+  );
+}

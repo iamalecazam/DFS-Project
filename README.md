@@ -1,4 +1,61 @@
-# DFS-Project
+# DFS Experience
+
+An NFL daily fantasy lineup optimizer for **DraftKings** and **FanDuel**, with separate **Cash** and **GPP** builds.
+It runs entirely in the browser. There is no server and no account, and your data stays on your device.
+
+## Run it
+
+```
+npm install
+npm run dev      # development server
+npm test         # engine tests
+npm run build    # writes dist/index.html, one self-contained file you can open or host anywhere
+```
+
+## Use it
+
+1. Download a projections CSV from [Daily Fantasy Fuel](https://www.dailyfantasyfuel.com/nfl/projections/) (DraftKings or FanDuel tab, full slate, no filters) and press **Import slate CSV**. It brings projections, ownership, injuries and betting lines.
+2. Download the player list from your contest page on DraftKings (`DKSalaries.csv`) or FanDuel and import it the same way. It adds the IDs that uploads need, and your projections carry over. Either order works. Any other CSV with `Name` and `Proj` columns goes through **Import projections**.
+3. Pick **Cash** or **GPP** and a preset, adjust the rules, and build.
+4. Check **Optimal rate** for players who are in the best lineup more often than they are owned.
+5. Run the **Contest sim**, keep the best lineups, and download the upload file.
+
+The slate shown before you import anything is invented.
+
+| | Cash | GPP |
+|---|---|---|
+| Goal | Projection blended with floor | Projection blended with ceiling, less an ownership penalty |
+| Lineups | 1 to 3 by default | 1, 20 or 150 presets |
+| Stacks | Optional | QB stack, bring-back, optional second game |
+| Variety | Off | Correlated randomness, exposure limits, unique players |
+| Simulator | Double-up, 50/50, head-to-head | Single entry, 20-max, large field |
+
+## How it works
+
+- `src/engine/rules.js`: salary caps, roster slots, presets. Change this when a site changes its rules.
+- `src/engine/optimizer.js`: each lineup is an integer program solved by [HiGHS](https://highs.dev) (WebAssembly). It is exact with randomness off, and within 0.3% of the best score with randomness on. If rules conflict, it reports which one to loosen.
+- `src/engine/stats.js`: player ranges, ownership estimates and correlated outcomes.
+- `src/engine/contest.js`: field generator, payouts and contest simulator.
+- `src/engine/audit.js`: rechecks every lineup against the rules without using the solver.
+- `src/engine/csv.js`: imports and upload files.
+
+## Known limits
+
+- NFL only: main slates and showdown / single game.
+- No projections are included and none are fetched automatically. Estimated ownership (gray numbers) is a formula based on salary and projection.
+- Correlations and scoring spreads are hand-set typical values, not fitted to past results. Prize structures are typical shapes, not a specific contest's.
+- Upload and import formats were built from published descriptions, not tested against a live contest. Check your first upload. The FanDuel single-game column names are the least certain.
+
+## Credits
+
+The Daily Fantasy Fuel import, optimal rates, per-game limit and independent lineup check are based on ideas from
+[nothans/dfs-optimizer](https://github.com/nothans/dfs-optimizer) by Hans Scharler (MATLAB, MIT license), rewritten here in JavaScript.
+The two CSV files in `test/fixtures` are copied from it under that license (`test/fixtures/LICENSE-nothans`).
+
+---
+
+# Original project plan
+
 Personal Project for a Daily Fantasy Football Web App.
 
 #Introduction:
