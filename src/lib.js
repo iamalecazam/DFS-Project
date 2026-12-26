@@ -1,6 +1,6 @@
 import EngineWorker from './worker.js?worker&inline';
 
-const KEY = 'dfs-experience-v1';
+const KEY = 'dfs-experience-v1'; // the app's old name, kept so saved slates and lineups still load
 export const loadState = () => { try { return JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { return {}; } };
 export const saveState = (s) => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* private mode or full: carry on without saving */ } };
 

@@ -1,4 +1,4 @@
-# DFS Experience
+# Over/Under Street
 
 An NFL daily fantasy lineup optimizer for **DraftKings** and **FanDuel**, with separate **Cash** and **GPP** builds.
 It runs entirely in the browser. There is no server and no account, and your data stays on your device.

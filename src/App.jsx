@@ -126,7 +126,7 @@ export default function App() {
   return (
     <>
       <header>
-        <h1>DFS Experience</h1>
+        <h1>Over/Under Street</h1>
         <div className="slate">
           <p>{slate?.name ? <><b>{slate.name}</b>, {raw.length} players{slate.noIds ? ', no upload IDs' : ''}</> : <><b>Sample slate</b>, invented players</>}</p>
           {slate && <button type="button" className="quiet" onClick={resetSample}>Reset</button>}

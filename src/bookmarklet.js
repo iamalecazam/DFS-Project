@@ -22,7 +22,7 @@ function grab() {
   close.onclick = () => box.remove();
   copy.onclick = async () => {
     try { await navigator.clipboard.writeText(text); } catch { area.focus(); area.setSelectionRange(0, text.length); document.execCommand('copy'); }
-    note.textContent = 'Copied. Now go to DFS Experience, tap Import slate, and paste.';
+    note.textContent = 'Copied. Now go to Over/Under Street, tap Import slate, and paste.';
   };
   document.body.appendChild(box);
 }
