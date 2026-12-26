@@ -21,10 +21,10 @@ const BASIS = { proj: 'Projection', l5: 'Last 5 games average', l10: 'Last 10 ga
 
 export default function Pool({ players, mode, type, patchPlayer, setPlayers }) {
   const [pos, setPos] = useState('All'), [q, setQ] = useState(''), [game, setGame] = useState('');
-  const [sort, setSort] = useState(['proj', -1]), [all, setAll] = useState(false), [note, setNote] = useState('');
+  const [sort, setSort] = useState(['proj', -1]), [all, setAll] = useState(false), [note, setNote] = useState(''), [full, setFull] = useState(false);
   const dlg = useRef(null), area = useRef(null);
   const cash = mode === 'cash', lines = players.some((p) => p.implied) ? ['implied'] : [];
-  const extra = [...lines, ...(cash ? ['value', 'floor', 'bust'] : ['value', 'ceil', 'boom', 'lev'])], form = players.some((p) => p.alts);
+  const extra = full ? [...lines, ...(cash ? ['value', 'floor', 'bust'] : ['value', 'ceil', 'boom', 'lev'])] : cash ? ['value', 'floor'] : ['value'], form = players.some((p) => p.alts);
   const games = useMemo(() => [...new Set(players.map((p) => p.game))], [players]);
   const poss = ['All', ...['QB', 'RB', 'WR', 'TE', 'K', 'DST'].filter((x) => players.some((p) => p.pos === x)), ...(type === 'classic' ? ['FLEX'] : [])];
   const get = { name: (p) => p.name, salary: (p) => p.salary, proj: (p) => p.proj, own: (p) => p.ownV, ...Object.fromEntries(extra.map((k) => [k, COL[k].get])) }[sort[0]] ?? ((p) => p.proj);
@@ -49,28 +49,31 @@ export default function Pool({ players, mode, type, patchPlayer, setPlayers }) {
       <div className="tools">
         <div className="seg wrap" role="group" aria-label="Position">{poss.map((x) => <button key={x} type="button" aria-pressed={pos === x} onClick={() => setPos(x)}>{x}</button>)}</div>
         <input id="search" type="search" placeholder="Search name or team" aria-label="Search players" value={q} onChange={(e) => setQ(e.target.value)} />
+        <button type="button" aria-pressed={full} onClick={() => setFull(!full)}>All stats</button>
+        <details className="opts"><summary>More</summary><div>
         {games.length > 1 && <select id="game" aria-label="Game" value={game} onChange={(e) => setGame(e.target.value)}><option value="">All games</option>{games.map((g) => <option key={g}>{g}</option>)}</select>}
         <button type="button" onClick={() => { setNote(''); dlg.current.showModal(); }}>Import projections</button>
         {form && <select id="basis" aria-label="Score players by" value="" onChange={(e) => { const k = e.target.value; setPlayers((ps) => ps.map((p) => (p.alts ? { ...p, proj: p.alts[k] ?? 0, floor: null, ceil: null } : p))); setNote(`Projection column now shows ${BASIS[k].toLowerCase()}. This replaced any edits.`); }}><option value="" disabled>Score players by…</option>{Object.entries(BASIS).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>}
+        </div></details>
         {locked + out > 0 && <button type="button" className="quiet" onClick={() => setPlayers((ps) => ps.map((p) => ({ ...p, lock: false, out: false })))}>Clear {locked} locked, {out} excluded</button>}
       </div>
       {note && <p className="note" role="status">{note}</p>}
       <div className="scroll">
-        <table className="pool">
-          <thead><tr><th>Use</th>{th('name', 'Player')}{th('salary', 'Salary')}{th('proj', 'Projection')}{extra.map((k) => <Th key={k} render={() => th(k, COL[k].label, COL[k].title)} />)}{!cash && th('own', 'Own %', 'Projected ownership. Gray numbers are estimates.')}{!cash && <><th>Min %</th><th>Max %</th></>}</tr></thead>
+        <table className={full ? "pool full" : "pool"}>
+          <thead><tr><th>Use</th>{th('name', 'Player')}{th('salary', 'Salary')}{th('proj', 'Proj')}{extra.map((k) => <Th key={k} render={() => th(k, COL[k].label, COL[k].title)} />)}{!cash && th('own', 'Own %', 'Projected ownership. Gray numbers are estimates.')}{!cash && full && <><th>Min %</th><th>Max %</th></>}</tr></thead>
           <tbody>{(all ? rows : rows.slice(0, PAGE)).map((p) => (
             <tr key={p.id} className={p.out ? 'out' : p.lock ? 'lock' : ''}>
               <td className="use">
                 <button type="button" aria-pressed={!!p.lock} aria-label={`Lock ${p.name}`} title="Lock into every lineup" onClick={() => patchPlayer(p.id, { lock: !p.lock, out: false })}><svg viewBox="0 0 16 16"><path d="M5 7V5a3 3 0 0 1 6 0v2M3.5 7h9v6.5h-9z" /></svg></button>
                 <button type="button" aria-pressed={!!p.out} aria-label={`Exclude ${p.name}`} title="Exclude from every lineup" onClick={() => patchPlayer(p.id, { out: !p.out, lock: false })}><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" /></svg></button>
               </td>
-              <td className="name"><b>{p.name}</b>{p.status && <em>{p.status}</em>}<span>{p.pos}, {p.team} {p.game.startsWith(`${p.team}@`) ? '@' : 'vs'} {p.opp}</span></td>
+              <td className="name"><b>{p.name}</b>{p.status && <em>{p.status}</em>}<span><i className={p.pos}>{p.pos}</i> {p.team} {p.game.startsWith(`${p.team}@`) ? '@' : 'vs'} {p.opp}</span></td>
               <td>{money(p.salary)}</td>
               <td><Num label={`Projection for ${p.name}`} value={p.proj} onSave={(v) => patchPlayer(p.id, { proj: v ?? 0, floor: null, ceil: null })} /></td>
-              {extra.map((k) => <td key={k} className={k === 'lev' ? (p.lev > 2 ? 'up' : p.lev < -2 ? 'down' : '') : ''}>{COL[k].show(COL[k].get(p))}</td>)}
+              {extra.map((k) => <td key={k} className={k === 'lev' ? (p.lev > 2 ? 'up' : p.lev < -2 ? 'down' : '') : k}>{COL[k].show(COL[k].get(p))}</td>)}
               {!cash && <td><Num label={`Ownership for ${p.name}`} max={100} value={p.own} placeholder={f1(p.ownV)} onSave={(v) => patchPlayer(p.id, { own: v })} /></td>}
-              {!cash && <td><Num label={`Minimum exposure for ${p.name}`} max={100} value={p.minExp} placeholder="0" onSave={(v) => patchPlayer(p.id, { minExp: v })} /></td>}
-              {!cash && <td><Num label={`Maximum exposure for ${p.name}`} max={100} value={p.maxExp} placeholder="–" onSave={(v) => patchPlayer(p.id, { maxExp: v })} /></td>}
+              {!cash && full && <td><Num label={`Minimum exposure for ${p.name}`} max={100} value={p.minExp} placeholder="0" onSave={(v) => patchPlayer(p.id, { minExp: v })} /></td>}
+              {!cash && full && <td><Num label={`Maximum exposure for ${p.name}`} max={100} value={p.maxExp} placeholder="–" onSave={(v) => patchPlayer(p.id, { maxExp: v })} /></td>}
             </tr>))}</tbody>
         </table>
         {!rows.length && <p className="empty">No players match those filters.</p>}

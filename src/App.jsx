@@ -12,7 +12,7 @@ import Exposure from './Exposure.jsx';
 import Sim from './Sim.jsx';
 import Optimals from './Optimals.jsx';
 
-const TABS = [['players', 'Players'], ['lineups', 'Lineups'], ['exposure', 'Exposure'], ['optimals', 'Optimal rate'], ['sim', 'Contest sim']];
+const TABS = [['players', 'Players'], ['lineups', 'Lineups'], ['exposure', 'Exposure'], ['optimals', 'Optimals'], ['sim', 'Sim']];
 const START = { theme: 'dark', siteKey: 'dk', type: 'classic', mode: 'gpp', slates: {}, settings: {}, builds: {}, optimals: {} };
 
 export function Seg({ label, options, value, onChange }) {
@@ -23,12 +23,18 @@ export function Seg({ label, options, value, onChange }) {
   );
 }
 
+function Count({ value, onChange }) {
+  const [t, setT] = useState(null);
+  const commit = () => { if (t !== null) { onChange(Math.min(150, Math.max(1, Math.round(+t) || 1))); setT(null); } };
+  return <input id="count" type="number" inputMode="numeric" min="1" max="150" aria-label="Number of lineups, up to 150" value={t ?? value} onChange={(e) => setT(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && commit()} />;
+}
+
 export default function App() {
   const [st, setSt] = useState(() => ({ ...START, ...loadState() }));
   const [tab, setTab] = useState('players');
   const [job, setJob] = useState(null); // { name, done, total }
   const [msg, setMsg] = useState(null); // { text, bad }
-  const file = useRef(null), dlg = useRef(null), area = useRef(null);
+  const file = useRef(null), dlg = useRef(null), opts = useRef(null), area = useRef(null);
   const [bad, setBad] = useState(''), [copied, setCopied] = useState('');
   const set = (patch) => setSt((o) => ({ ...o, ...(typeof patch === 'function' ? patch(o) : patch) }));
 
@@ -41,10 +47,13 @@ export default function App() {
   const slate = st.slates[slateKey], raw = slate?.players ?? sample;
   const players = useMemo(() => derive(raw, site, type), [raw, site, type]);
   const byId = useMemo(() => new Map(players.map((p) => [p.id, p])), [players]);
-  const rulesKey = `${type}-${mode}`, first = presetsFor(mode, type)[mode === 'cash' ? 'h2h' : 'mid'];
+  const rulesKey = `${type}-${mode}`, presets = presetsFor(mode, type), first = presets[mode === 'cash' ? 'h2h' : 'mid'];
   const s = { ...first, ...st.settings[rulesKey] }, build = st.builds[buildKey], lineups = build?.lineups ?? [];
 
   const setS = (patch) => set((o) => ({ settings: { ...o.settings, [rulesKey]: { ...first, ...o.settings[rulesKey], ...patch } } }));
+  const usePreset = (label) => setS({ ...Object.values(presets).find((p) => p.label === label), groups: s.groups });
+  const preset = Object.values(presets).find((p) => p.label === s.label) ?? first; // the preset these settings started from
+  const changed = Object.keys(preset).filter((k) => !['label', 'count', 'seed', 'groups'].includes(k) && String(s[k]) !== String(preset[k])).length;
   const setPlayers = (next) => set((o) => {
     const cur = o.slates[slateKey];
     return { slates: { ...o.slates, [slateKey]: { ...cur, name: cur?.name ?? null, players: next(cur?.players ?? sample) } } };
@@ -118,16 +127,37 @@ export default function App() {
     <>
       <header>
         <h1>DFS Experience</h1>
-        <Seg label="Site" value={siteKey} onChange={(v) => set({ siteKey: v })} options={[['dk', 'DraftKings'], ['fd', 'FanDuel']]} />
-        <Seg label="Slate" value={type} onChange={(v) => set({ type: v })} options={[['classic', 'Main slate'], ['showdown', siteKey === 'dk' ? 'Showdown' : 'Single game']]} />
-        <button className="look" type="button" onClick={() => set({ theme: st.theme === 'dark' ? 'light' : 'dark' })}>{st.theme === 'dark' ? 'Light' : 'Dark'} mode</button>
+        <div className="slate">
+          <p>{slate?.name ? <><b>{slate.name}</b>, {raw.length} players{slate.noIds ? ', no upload IDs' : ''}</> : <><b>Sample slate</b>, invented players</>}</p>
+          {slate && <button type="button" className="quiet" onClick={resetSample}>Reset</button>}
+          <button type="button" onClick={() => { setBad(''); dlg.current.showModal(); }}>Import slate</button>
+        </div>
+        <button className="look" type="button" aria-label={`${st.theme === 'dark' ? 'Light' : 'Dark'} mode`} onClick={() => set({ theme: st.theme === 'dark' ? 'light' : 'dark' })}><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" /><path d="M8 2a6 6 0 0 1 0 12z" /></svg></button>
       </header>
 
-      <div className="slate">
-        <p>{slate?.name ? <><b>{slate.name}</b>, {raw.length} players{slate.noIds ? ', no upload IDs' : ''}</> : <><b>Sample NFL slate.</b> Players, salaries and projections are invented.</>}</p>
-        <button type="button" onClick={() => { setBad(''); dlg.current.showModal(); }}>Import slate</button>
-        {slate && <button type="button" className="quiet" onClick={resetSample}>Back to sample</button>}
+      <div className="ctl">
+        <Seg label="Site" value={siteKey} onChange={(v) => set({ siteKey: v })} options={[['dk', 'DraftKings'], ['fd', 'FanDuel']]} />
+        <Seg label="Slate" value={type} onChange={(v) => set({ type: v })} options={[['classic', 'Main slate'], ['showdown', siteKey === 'dk' ? 'Showdown' : 'Single game']]} />
+        <Seg label="Contest type" value={mode} onChange={(v) => set({ mode: v })} options={[['cash', 'Cash'], ['gpp', 'GPP']]} />
+        <Seg label="Presets" value={s.label} onChange={(v) => usePreset(v)} options={Object.values(presets).map((p) => [p.label, p.label])} />
+        <div className="go">
+          {job ? (
+            <><progress max={job.total || 1} value={job.total ? job.done : undefined} aria-label={job.name} />
+              <span role="status">{job.name}{job.total ? `: ${job.done} of ${job.total}` : '…'}</span><button type="button" onClick={cancelJob}>Cancel</button></>
+          ) : <>
+            <button type="button" onClick={() => opts.current.showModal()}>Settings{changed ? ` (${changed})` : ''}</button>
+            <Count value={s.count} onChange={(v) => setS({ count: v })} />
+            <button type="button" className="build" onClick={optimize}>Build {s.count === 1 ? 'lineup' : 'lineups'}</button>
+          </>}
+        </div>
       </div>
+
+      <dialog ref={opts} className="sheet" aria-labelledby="opts-h" onClick={(e) => e.target === opts.current && opts.current.close()}>
+        <div className="top"><h2 id="opts-h">{mode === 'cash' ? 'Cash' : 'GPP'} settings</h2>
+          {changed > 0 && <button type="button" className="quiet" onClick={() => usePreset(preset.label)}>Reset to {preset.label}</button>}
+          <button type="button" className="build" onClick={() => opts.current.close()}>Done</button></div>
+        <Settings key={buildKey} {...{ s, setS, mode, type, site, players, byId }} />
+      </dialog>
 
       <dialog ref={dlg} aria-labelledby="slate-h">
         <h2 id="slate-h">Import a slate</h2>
@@ -153,20 +183,6 @@ export default function App() {
       </dialog>
 
       <main>
-        <aside>
-          <div className="mode" role="group" aria-label="Contest type">
-            <button type="button" aria-pressed={mode === 'cash'} onClick={() => set({ mode: 'cash' })}><b>Cash</b><span>Safe floor, beat half the field</span></button>
-            <button type="button" aria-pressed={mode === 'gpp'} onClick={() => set({ mode: 'gpp' })}><b>GPP</b><span>Ceiling, stacks, low ownership</span></button>
-          </div>
-          <Settings key={buildKey} {...{ s, setS, mode, type, site, players, byId }} />
-          <div className="go">
-            {job ? (
-              <><progress max={job.total || 1} value={job.total ? job.done : undefined} aria-label={job.name} />
-                <div><span role="status">{job.name}{job.total ? `: ${job.done} of ${job.total}` : '…'}</span><button type="button" onClick={cancelJob}>Cancel</button></div></>
-            ) : <button type="button" className="build" onClick={optimize}>Build {s.count} {s.count === 1 ? 'lineup' : 'lineups'}</button>}
-          </div>
-        </aside>
-
         <section>
           <nav role="tablist">
             {TABS.map(([k, label]) => <button key={k} role="tab" type="button" aria-selected={tab === k} onClick={() => setTab(k)}>{label}{k === 'lineups' && lineups.length ? ` (${lineups.length})` : ''}</button>)}
