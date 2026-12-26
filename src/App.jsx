@@ -72,7 +72,7 @@ export default function App() {
   }, [news.data, slate]);
   const [now, setNow] = useState(easternNow);
   useEffect(() => { const t = setInterval(() => setNow(easternNow()), 30000); return () => clearInterval(t); }, []);
-  const canSwap = nba && siteKey === 'dk' && type === 'classic' && !!slate?.name; // late swap needs tip-off times, which only DraftKings' files have
+  const canSwap = type === 'classic' && !!slate?.name;
   const live = canSwap && players.some((p) => started(p, now));
   const gone = [...new Set(lineups.flatMap((l) => l.ids))].map((id) => byId.get(id)).filter((p) => p?.newsOut && p.out && !(live && started(p, now)));
   const hit = lineups.filter((l) => l.ids.some((id) => gone.some((p) => p.id === id))).length;
@@ -95,8 +95,8 @@ export default function App() {
   });
   const lateSwap = (how) => start('Finding swaps', 'swap', { s, lineups, how, now: easternNow() }, (r) => {
     setBuild({ lineups: r.lineups, before: lineups });
-    const stuck = r.stuck ? ` ${r.stuck} could not be fixed under DraftKings' rules, so they were left alone.` : '';
-    setMsg({ text: `${r.changed ? `Changed ${r.changed} of ${lineups.length} lineups. Enter the changes on DraftKings before those players tip off.` : 'No swaps needed.'}${stuck}`, bad: !!r.stuck });
+    const stuck = r.stuck ? ` ${r.stuck} could not be fixed under ${site.name}'s rules, so they were left alone.` : '';
+    setMsg({ text: `${r.changed ? `Changed ${r.changed} of ${lineups.length} lineups. Enter the changes on ${site.name} before those games start.` : 'No swaps needed.'}${stuck}`, bad: !!r.stuck });
     setTab('lineups');
   });
   const simulate = (contest, size) => start('Simulating', 'simulate', { lineups, contest, size }, (sim) => setBuild({ lineups, sim }));
@@ -109,11 +109,14 @@ export default function App() {
     try {
       const r = importSlate(text), key = `${prefix(r.sport)}${r.site}-${r.type}`, siteName = siteOf(r.sport, r.site).name, old = st.slates[key];
       let kept = {}, info = `Loaded ${r.players.length} ${SPORTS[r.sport].name} players for ${siteName}. `;
-      if (r.noIds && old?.name && !old.noIds) { // projections for a slate that is already loaded with upload IDs
+      if (r.noIds && old?.name) { // projections for a slate that is already loaded
         const m = importProjections(text, old.players);
         const price = new Map(m.matched ? old.players.map((p) => [`${nameKey(p.name)}|${teamKey(p.team)}`, p.salary]) : []);
-        const same = r.players.filter((p) => price.get(`${nameKey(p.name)}|${teamKey(p.team)}`) === p.salary).length; // later in the night a file may list only the games left
-        if (m.matched >= old.players.length / 3 || same >= r.players.length * 0.8) {
+        const same = r.players.filter((p) => price.get(`${nameKey(p.name)}|${teamKey(p.team)}`) === p.salary).length; // later in the day a file may list only the games left
+        const teams = new Set(r.players.map((p) => teamKey(p.team))), whole = old.players.every((p) => started(p, easternNow()) || teams.has(teamKey(p.team))); // a smaller slate from the same week is a new slate
+        if ((!old.noIds && m.matched >= old.players.length / 3) || (whole && same >= r.players.length * 0.8)) {
+          const file = new Map(r.players.map((p) => [p.id, p])), had = new Set(old.players.map((p) => p.id));
+          if (old.noIds) m.players = [...m.players.map((p) => (file.get(p.id)?.elig ? { ...p, elig: file.get(p.id).elig } : p)), ...r.players.filter((p) => !had.has(p.id))];
           set((o) => ({ sport: r.sport, siteKey: r.site, type: r.type, slates: { ...o.slates, [key]: { ...old, players: m.players } } }));
           setTab('players'); setMsg({ text: `Updated projections for ${m.matched} players on your loaded ${siteName} slate.` });
           return true;
@@ -121,7 +124,7 @@ export default function App() {
       }
       if (r.noIds) info += `${r.guessed ? 'The site was worked out from the salaries. ' : ''}You can build now and enter lineups by hand. To upload them instead, also import the ${siteName} salary file. Your projections will carry over.${r.sport === 'nba' && !r.players.some((p) => p.elig.length > 1) ? ' Players only have one position each here. If you use the iPhone bookmark, replace its code with the new one from the import window to bring in second positions.' : ''}`;
       else {
-        const entries = r.sport === 'nba' && r.type === 'classic' ? r.entries ?? [] : [];
+        const entries = r.type === 'classic' ? r.entries ?? [] : [];
         const c = old?.noIds || (entries.length && old?.name) ? carryOver(old.players, r.players) : null;
         if (c && c.matched >= r.players.length / 3) {
           r.players = c.players;
@@ -193,7 +196,7 @@ export default function App() {
 
       <dialog ref={dlg} aria-labelledby="slate-h">
         <h2 id="slate-h">Import a slate</h2>
-        <p>Use an NFL or NBA projections file from <a href={`https://www.dailyfantasyfuel.com/${sport}/projections/`}>Daily Fantasy Fuel</a>, or the player list from a DraftKings or FanDuel contest page.{nba && <> For late swap, use the entries file from DraftKings' Edit Entries page.</>}</p>
+        <p>Use an NFL or NBA projections file from <a href={`https://www.dailyfantasyfuel.com/${sport}/projections/`}>Daily Fantasy Fuel</a>, or the player list from a DraftKings or FanDuel contest page. For DraftKings late swap, use the entries file from its Edit Entries page.</p>
         <button type="button" className="build" onClick={() => file.current.click()}>Choose a CSV file</button>
         <input ref={file} id="salary-file" type="file" accept=".csv,.txt,text/csv,text/plain" hidden onChange={async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) take(await f.text(), f.name); }} />
         <label htmlFor="slate-text">Or paste the rows here</label>
@@ -224,7 +227,7 @@ export default function App() {
           {tab === 'news' && <News key={`${slateKey}-${!!slate?.name}`} {...{ sport, news: news.data, state: news.state, players, real: !!slate?.name, patchPlayer }} />}
           {tab === 'players' && <Pool key={slateKey} {...{ sport, players, mode, type, patchPlayer, setPlayers }} />}
           {!['players', 'news', 'optimals'].includes(tab) && !lineups.length && <p className="empty">No {mode === 'cash' ? 'cash' : 'GPP'} lineups yet. Press Build and they will show up here.</p>}
-          {tab === 'lineups' && !!lineups.length && <Lineups {...{ lineups, byId, site, now, late: canSwap ? { players, run: lateSwap, busy: !!job, undo: build.before && (() => { setBuild({ lineups: build.before }); setMsg(null); }) } : null, download, copy, siteKey, noIds: !slate?.name || slate.noIds, sample: !slate?.name, sim: build.sim, remove: (key) => setBuild({ lineups: lineups.filter((l) => l.key !== key) }) }} />}
+          {tab === 'lineups' && !!lineups.length && <Lineups {...{ lineups, byId, site, now, late: canSwap ? { players, siteKey, run: lateSwap, mark: (g) => setPlayers((ps) => { const on = ps.some((p) => p.game === g && p.live); return ps.map((p) => (p.game === g ? { ...p, live: !on } : p)); }), busy: !!job, undo: build.before && (() => { setBuild({ lineups: build.before }); setMsg(null); }) } : null, download, copy, siteKey, noIds: !slate?.name || slate.noIds, sample: !slate?.name, sim: build.sim, remove: (key) => setBuild({ lineups: lineups.filter((l) => l.key !== key) }) }} />}
           {tab === 'exposure' && !!lineups.length && <Exposure {...{ lineups, byId, type, site }} />}
           {tab === 'optimals' && <Optimals {...{ data: st.optimals[buildKey], byId, type, site, busy: !!job, run: rates }} />}
           {tab === 'sim' && !!lineups.length && <Sim key={buildKey} {...{ lineups, byId, mode, type, sim: build.sim, simulate, busy: !!job, keep: (n) => { const best = [...build.sim.lineups].sort((a, b) => b.roi - a.roi).slice(0, n).map((r) => r.key); setBuild({ lineups: best.map((k) => lineups.find((l) => l.key === k)) }); setTab('lineups'); } }} />}

@@ -1,8 +1,9 @@
 // Late swap: keep everyone whose game has started, and re-solve the open spots with players who have not played yet.
-import { rosterSize, slotLimits, onlyIn } from './rules.js';
-import { baseScore, eligible, expr, arrangeHoops, summarize } from './optimizer.js';
+import { CLASSIC_POS, FLEX_POS, rosterSize, slotLimits, onlyIn } from './rules.js';
+import { baseScore, eligible, expr, isPass, isSkill, arrangeHoops, summarize } from './optimizer.js';
 import { auditLineup } from './audit.js';
 
+// A game counts as started from its kickoff or tip-off time, or because the user marked it (`live`) when the file has no times.
 // DraftKings lists Eastern wall-clock times and the importer stores them as if they were UTC, so "now" is read the same way.
 export function easternNow(date = new Date()) {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(date).map((x) => [x.type, +x.value]));
@@ -14,7 +15,7 @@ export const started = (p, now) => !!p.live || (hasTime(p) && p.start <= now);
 const STAY = 0.5; // points a new player must add before a healthy one is swapped out
 
 // One lineup's open spots as an integer program.
-function model({ site, pool, scores, slots, keep, spend, floor, mustPlay, blocked, groups, prev }) {
+function model({ site, s, stacks, pool, scores, slots, keep, spend, floor, mustPlay, blocked, groups, prev }) {
   const rows = [], add = (terms, op, rhs) => {
     const e = expr(terms);
     if (e) rows.push(` r${rows.length}: ${e} ${op} ${rhs}`);
@@ -23,11 +24,21 @@ function model({ site, pool, scores, slots, keep, spend, floor, mustPlay, blocke
   const sum = (test) => pool.flatMap((p, i) => (test(p) ? [[1, `x${i}`]] : []));
   const kept = (test) => keep.filter(test).length;
   add(sum(() => true), '=', slots.length);
-  slotLimits(slots).forEach(({ set, max }) => add(sum((p) => onlyIn(p, set)), '<=', max));
+  slotLimits(slots, site.sport === 'nba' ? undefined : CLASSIC_POS).forEach(({ set, max }) => add(sum((p) => onlyIn(p, set)), '<=', max));
   add(pool.map((p, i) => [p.salary, `x${i}`]), '<=', spend);
   if (floor > 0) add(pool.map((p, i) => [p.salary, `x${i}`]), '>=', floor);
   new Set(pool.map((p) => p.team)).forEach((t) => add(sum((p) => p.team === t), '<=', site.classic.maxPerTeam - kept((p) => p.team === t)));
   new Set(pool.map((p) => p.game)).forEach((g) => add(sum((p) => p.game === g), '<=', site.classic.maxPerGame - kept((p) => p.game === g)));
+  if (stacks) { // football: teammates kick off together, so a stack is either all locked or all open
+    pool.forEach((q, i) => {
+      if (q.pos === 'QB' && s.stack) add([...sum((p) => p.team === q.team && isPass(p)), [-s.stack, `x${i}`]], '>=', 0);
+      if (q.pos === 'QB' && s.bring) add([...sum((p) => p.team === q.opp && isSkill(p)), [-s.bring, `x${i}`]], '>=', 0);
+      if (q.pos === 'DST') add([...sum((p) => p.team === q.opp && p.pos !== 'DST'), [9 - s.maxVsDst, `x${i}`]], '<=', 9);
+    });
+    if (s.oneRbPerTeam) new Set(pool.map((p) => p.team)).forEach((t) => add(sum((p) => p.team === t && p.pos === 'RB'), '<=', 1));
+    if (s.maxGame) new Set(pool.map((p) => p.game)).forEach((g) => add(sum((p) => p.game === g), '<=', s.maxGame));
+    FLEX_POS.filter((q) => !s.flex.includes(q)).forEach((q) => add(sum((p) => p.pos === q), '<=', slots.filter((x) => x === q).length));
+  }
   pool.forEach((p, i) => { if (mustPlay.has(p.id)) add([[1, `x${i}`]], '=', 1); else if (blocked.has(p.id)) add([[1, `x${i}`]], '<=', 0); });
   groups.forEach((g) => { const ids = new Set(g.ids), k = kept((p) => ids.has(p.id)); add(sum((p) => ids.has(p.id)), g.op === 'min' ? '>=' : '<=', g.n - k); });
   prev.forEach((ids) => add(sum((p) => ids.has(p.id)), '<=', site.classic.slots.length - 1 - kept((p) => ids.has(p.id))));
@@ -36,9 +47,10 @@ function model({ site, pool, scores, slots, keep, spend, floor, mustPlay, blocke
 
 // how: 'all' re-optimizes every open spot, 'out' replaces only players who are out.
 export async function lateSwap({ highs, site, type, players, s, lineups, how = 'all', now = easternNow(), onProgress = () => {} }) {
-  if (type !== 'classic' || site.sport !== 'nba') throw new Error('Late swap works on NBA main slates only.');
+  if (type !== 'classic') throw new Error('Late swap works on main slates only.');
   const byId = new Map(players.map((p) => [p.id, p])), size = rosterSize(site, type);
-  const open = (p) => !started(p, now), fresh = eligible(players, s).filter((p) => open(p) && hasTime(p));
+  const timed = players.some(hasTime); // with times in the file, a player without one is in a game we know nothing about
+  const open = (p) => !started(p, now), fresh = eligible(players, s).filter((p) => open(p) && (hasTime(p) || !timed));
   const used = new Map(), done = [], count = { changed: 0, stuck: 0, locked: 0 };
   const most = (p) => Math.max(1, Math.floor((lineups.length * Math.min(p.maxExp ?? 100, s.maxExp)) / 100 + 1e-9));
   for (const [k, l] of lineups.entries()) {
@@ -51,9 +63,9 @@ export async function lateSwap({ highs, site, type, players, s, lineups, how = '
       const mine = new Set(now1.filter((p) => !p.out).map((p) => p.id));
       const pool = [...new Map([...fresh, ...now1.filter((p) => !p.out)].map((p) => [p.id, p])).values()];
       const scores = pool.map((p) => baseScore(p, s) + (mine.has(p.id) ? STAY : 0)), spent = keep.reduce((a, p) => a + p.salary, 0);
-      const base = { site, pool, scores, slots: spots.map((q) => q.slot), keep, spend: site.cap - spent, floor: 0, mustPlay: how === 'out' ? mine : new Set(), blocked: new Set(), groups: [], prev: [] };
+      const base = { site, s, stacks: false, pool, scores, slots: spots.map((q) => q.slot), keep, spend: site.cap - spent, floor: 0, mustPlay: how === 'out' ? mine : new Set(), blocked: new Set(), groups: [], prev: [] };
       const strict = {
-        ...base, floor: how === 'out' ? 0 : site.cap - s.leave - spent, groups: s.groups, prev: done.map((d) => new Set(d.ids)),
+        ...base, stacks: site.sport !== 'nba', floor: how === 'out' ? 0 : site.cap - s.leave - spent, groups: s.groups, prev: done.map((d) => new Set(d.ids)),
         mustPlay: new Set([...base.mustPlay, ...pool.filter((p) => p.lock).map((p) => p.id)]),
         blocked: new Set(pool.filter((p) => !mine.has(p.id) && (used.get(p.id) ?? 0) >= most(p)).map((p) => p.id)),
       };
@@ -63,7 +75,7 @@ export async function lateSwap({ highs, site, type, players, s, lineups, how = '
         return r.Status !== 'Infeasible' && got.length === spots.length ? got : null;
       };
       // Your settings first, then only the site's rules, then (for a player who is out) let the other open spots move too.
-      const got = pool.length < spots.length ? null : solve(strict) ?? solve({ ...strict, prev: [] }) ?? solve(base) ?? solve({ ...base, mustPlay: new Set() });
+      const got = pool.length < spots.length ? null : solve(strict) ?? solve({ ...strict, prev: [] }) ?? solve({ ...base, stacks: strict.stacks }) ?? solve(base) ?? solve({ ...base, mustPlay: new Set() });
       if (!got) count.stuck++;
       else {
         const gone = now1.filter((p) => !got.includes(p)), come = got.filter((p) => !now1.includes(p));
@@ -74,7 +86,7 @@ export async function lateSwap({ highs, site, type, players, s, lineups, how = '
           next = { ...summarize([...keep, ...got], site, type, null, slots), ...(l.entry ? { entry: l.entry } : {}), swap: { out: gone.map((p) => p.id), in: come.map((p) => p.id) } };
           // Players already locked in may since have been ruled out, and the salary floor is only a preference here.
           const view = new Map([...byId].map(([id, p]) => [id, open(p) ? p : { ...p, out: false }]));
-          const wrong = auditLineup(next, view, site, type, { ...s, leave: site.cap, maxGame: 0 });
+          const wrong = auditLineup(next, view, site, type, { ...s, leave: site.cap, maxGame: 0, flex: FLEX_POS });
           if (wrong.length || next.slots.length !== size) throw new Error(`Late swap for lineup ${k + 1} failed its rules check (${wrong.join('; ')}). Nothing was changed.`);
           count.changed++;
         }

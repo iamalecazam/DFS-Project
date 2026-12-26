@@ -5,21 +5,22 @@ import { f1, money, signed } from './lib.js';
 
 const SORT = { order: ['Build order', () => 0], proj: ['Projection', (l) => -l.proj], ceil: ['Ceiling', (l) => -l.ceil], floor: ['Floor', (l) => -l.floor], own: ['Lowest ownership', (l) => l.own], roi: ['Simulated ROI', (l, r) => -(r?.roi ?? 0)] };
 
-function LateSwap({ players, run, busy, undo, now }) {
+function LateSwap({ players, siteKey, mark, run, busy, undo, now }) {
   const [how, setHow] = useState('all');
   const games = new Map(players.map((p) => [p.game, p])), on = [...games.values()].filter((p) => started(p, now)).length;
   const timed = [...games.values()].filter(hasTime), first = Math.min(...timed.map((p) => p.start));
   const over = on === games.size, none = !timed.length;
   return (
-    <div className="late">
-      <p><b>Late swap</b> {none ? 'needs tip-off times. Import the player list from your DraftKings contest, or the entries file from its Edit Entries page.'
-        : over ? 'is closed. Every game has started.'
+    <details className="late" open={on > 0 || !!undo}><summary>Late swap</summary><div>
+      <p>{none && !over ? `Tap each game that has started. Players in those games stay in place.${siteKey === 'fd' ? ' FanDuel only allows this in contests marked for late swap.' : ''}`
+        : over ? 'Every game has started, so late swap is closed.'
           : on ? `${on} of ${games.size} games have started. Players in those games stay in place.`
             : `The first game starts at ${new Date(first).toLocaleTimeString('en-US', { timeZone: 'UTC', hour: 'numeric', minute: '2-digit' })} ET.`}</p>
-      {!none && !over && <><select aria-label="What to swap" value={how} onChange={(e) => setHow(e.target.value)}><option value="all">Improve every open spot</option><option value="out">Only replace players who are out</option></select>
+      {none && <div className="chips">{[...games.keys()].sort().map((g) => <button key={g} type="button" aria-pressed={!!games.get(g).live} onClick={() => mark(g)}>{g.replace('-', ' / ')}</button>)}</div>}
+      {!over && <><select aria-label="What to swap" value={how} onChange={(e) => setHow(e.target.value)}><option value="all">Improve every open spot</option><option value="out">Only replace players who are out</option></select>
         <button type="button" disabled={busy} onClick={() => run(how)}>Find swaps</button></>}
       {undo && <button type="button" className="quiet" onClick={undo}>Undo</button>}
-    </div>
+    </div></details>
   );
 }
 

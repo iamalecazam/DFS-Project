@@ -6,8 +6,8 @@ import { auditLineup } from './audit.js';
 const num = (v) => { const r = Math.round(v * 1e4) / 1e4; return Object.is(r, -0) ? 0 : r; };
 export const expr = (terms) => terms.filter(([c]) => num(c) !== 0)
   .map(([c, v]) => `${c < 0 ? '-' : '+'} ${Math.abs(num(c))} ${v}`).join('\n ');
-const isPass = (p) => p.pos === 'WR' || p.pos === 'TE';
-const isSkill = (p) => isPass(p) || p.pos === 'RB';
+export const isPass = (p) => p.pos === 'WR' || p.pos === 'TE';
+export const isSkill = (p) => isPass(p) || p.pos === 'RB';
 
 export function eligible(players, s) {
   return players.filter((p) => !p.out && p.salary > 0 && (p.lock || (p.proj > 0 && p.proj >= s.minProj && !(s.ownMax > 0 && p.ownV > s.ownMax))));

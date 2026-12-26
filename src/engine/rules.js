@@ -35,19 +35,19 @@ export const rosterSize = (site, type) => (type === 'showdown' ? site.showdown.s
 export const posOf = (p) => p.elig ?? [p.pos]; // basketball players can fit several positions
 export const posText = (p) => posOf(p).join('/');
 
-// Which basketball positions each roster slot takes.
+export const CLASSIC_POS = ['QB', 'RB', 'WR', 'TE', 'DST'];
+export const FLEX_POS = ['RB', 'WR', 'TE'];
+// Which positions each roster slot takes.
 const HOOPS = SPORTS.nba.pos;
-const TAKES = { G: ['PG', 'SG'], F: ['SF', 'PF'], 'G/F': ['PG', 'SG', 'SF', 'PF'], 'F/C': ['SF', 'PF', 'C'], UTIL: HOOPS };
+const TAKES = { G: ['PG', 'SG'], F: ['SF', 'PF'], 'G/F': ['PG', 'SG', 'SF', 'PF'], 'F/C': ['SF', 'PF', 'C'], UTIL: HOOPS, FLEX: FLEX_POS, DEF: ['DST'] };
 export const slotTakes = (slot) => TAKES[slot] ?? [slot];
 // A group of players fits the slots exactly when, for every set of positions, the players who can only
 // play those positions are no more than the slots that take one of them (Hall's theorem).
-export const slotLimits = (slots) => Array.from({ length: 30 }, (_, k) => HOOPS.filter((_, i) => ((k + 1) >> i) & 1))
+export const slotLimits = (slots, all = HOOPS) => Array.from({ length: 2 ** all.length - 2 }, (_, k) => all.filter((_, i) => ((k + 1) >> i) & 1))
   .map((set) => ({ set, max: slots.filter((x) => slotTakes(x).some((q) => set.includes(q))).length })).filter((r) => r.max < slots.length);
 export const onlyIn = (p, set) => posOf(p).every((q) => set.includes(q));
 
 export const CAPTAIN_X = 1.5; // applies to both points and salary, on both sites
-export const CLASSIC_POS = ['QB', 'RB', 'WR', 'TE', 'DST'];
-export const FLEX_POS = ['RB', 'WR', 'TE'];
 export const BASE = { QB: 1, RB: 2, WR: 3, TE: 1, DST: 1 };
 export const captainSalary = (s) => Math.round((s * CAPTAIN_X) / 100) * 100;
 
