@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { SITES, PRESETS } from '../src/engine/rules.js';
 import { readFileSync } from 'node:fs';
 import loadHighs from 'highs';
-import { importSalaries, importProjections, importSlate, carryOver, exportUpload } from '../src/engine/csv.js';
+import { importSalaries, importProjections, importSlate, carryOver, withIds, exportUpload } from '../src/engine/csv.js';
 import { derive } from '../src/engine/stats.js';
 import { optimize } from '../src/engine/optimizer.js';
 
@@ -24,7 +24,7 @@ test('FanDuel files import, and projections match on messy names', () => {
   assert.deepEqual([f.site, f.type, f.players[1].pos, f.players[1].out], ['fd', 'classic', 'DST', true]);
   const r = importProjections('Player,FPTS,Ceiling,Own%\nAl ODee,15.5,24,18%\nNobody,1,2,3', f.players);
   assert.deepEqual([r.matched, r.missed.length, r.players[0].proj, r.players[0].ceil, r.players[0].own], [1, 1, 15.5, 24, 18]);
-  assert.throws(() => importSalaries('a,b\n1,2'), /not a DraftKings/);
+  assert.throws(() => importSalaries('a,b\n1,2'), /does not look like a slate/);
 });
 
 const read = (f) => readFileSync(new URL(`./fixtures/${f}`, import.meta.url), 'utf8');
@@ -59,4 +59,26 @@ test('unpublished ownership is estimated, not read as zero', () => {
 test('a player cleared to play comes back into the pool', () => {
   const p = [{ id: '1', name: 'A Bee', pos: 'QB', team: 'KC', status: 'O', out: true }];
   assert.equal(importProjections('Name,Proj,Injury\nA Bee,20,', p).players[0].out, false);
+});
+
+test('rows pasted from a spreadsheet or web table load as a slate', () => {
+  const r = importSlate('Player\tPos\tTeam\tOpp\tSalary\tProj\tOwn\nA Bee\tQB\tKC\t@BUF\t$6,900\t21.8\t13%\nC Dee\tWR\tNYJ\tvs MIA\t$3,500\t9.1\t4%');
+  assert.deepEqual([r.site, r.type, r.players.map((p) => [p.name, p.opp, p.salary, p.own])], ['dk', 'classic', [['A Bee', 'BUF', 6900, 13], ['C Dee', 'MIA', 3500, 4]]]);
+});
+
+test('a site named in the file wins over guessing from salaries', () => {
+  const rows = 'Name,Pos,Team,Opp,Salary,Proj,Site\nA Bee,QB,KC,BUF,8000,20,SITE\nC Dee,WR,NYJ,MIA,7000,12,SITE';
+  assert.equal(importSlate(rows.replaceAll('SITE', 'draftkings')).site, 'dk');
+  assert.equal(importSlate(rows.replaceAll('SITE', 'fanduel')).site, 'fd');
+});
+
+test("FanDuel's upload template supplies IDs for lineups that are already built", () => {
+  const T = 'entry_id,contest_id,contest_name,QB,RB,,"Instructions",\n1,2,Big GPP,,,,"Player ID + Player Name",Id,Position,First Name,Nickname,Last Name,FPPG,Played,Salary,Game,Team,Opponent,Injury Indicator,Injury Details,Tier,,,Roster Position\n'
+    + ',,,,,,"123-1:A Bee",123-1,QB,A,A Bee,Bee,20,14,8000,KC@BUF,KC,BUF,,,,,,QB\n,,,,,,"123-2:New York Jets",123-2,D,New York,New York Jets,Jets,7,14,4000,NYJ@MIA,NYJ,MIA,,,,,,DEF\n';
+  const dff = importSlate('Name,Pos,Team,Opp,Salary,Proj,Site\nA Bee,QB,KC,BUF,8000,22,fanduel\n NYJ,DST,NYJ,MIA,4000,9,fanduel').players;
+  const r = importSlate(T);
+  assert.deepEqual([r.site, r.type, r.noIds, r.players.length], ['fd', 'classic', false, 2]);
+  const c = carryOver(dff, r.players), l = { ids: dff.map((p) => p.id), slots: dff.map((p) => ({ slot: p.pos, id: p.id })) };
+  assert.equal(exportUpload(withIds([l], c.ids), c.players, 'fd', SITES.fd, 'classic').split('\n')[1], '123-1:A Bee,123-2:New York Jets');
+  assert.equal(withIds([{ ...l, ids: ['gone'] }], c.ids).length, 0);
 });

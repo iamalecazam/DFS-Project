@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { SITES, presetsFor } from './engine/rules.js';
 import { derive } from './engine/stats.js';
 import { sampleSlate } from './engine/sample.js';
-import { importSlate, importProjections, carryOver, exportUpload } from './engine/csv.js';
+import { importSlate, importProjections, carryOver, withIds, exportUpload } from './engine/csv.js';
+import { bookmark } from './bookmarklet.js';
 import { loadState, saveState, runJob, cancelJob, saveFile } from './lib.js';
 import Settings from './Settings.jsx';
 import Pool from './Pool.jsx';
@@ -11,7 +12,7 @@ import Exposure from './Exposure.jsx';
 import Sim from './Sim.jsx';
 import Optimals from './Optimals.jsx';
 
-const TABS = [['players', 'Players'], ['lineups', 'Lineups'], ['exposure', 'Exposure'], ['optimals', 'Optimal rate'], ['sim', 'Contest sim']];
+const TABS = [['players', 'Players'], ['lineups', 'Lineups'], ['exposure', 'Exposure'], ['optimals', 'Optimals'], ['sim', 'Sim']];
 const START = { theme: 'dark', siteKey: 'dk', type: 'classic', mode: 'gpp', slates: {}, settings: {}, builds: {}, optimals: {} };
 
 export function Seg({ label, options, value, onChange }) {
@@ -22,12 +23,19 @@ export function Seg({ label, options, value, onChange }) {
   );
 }
 
+function Count({ value, onChange }) {
+  const [t, setT] = useState(null);
+  const commit = () => { if (t !== null) { onChange(Math.min(150, Math.max(1, Math.round(+t) || 1))); setT(null); } };
+  return <input id="count" type="number" inputMode="numeric" min="1" max="150" aria-label="Number of lineups, up to 150" value={t ?? value} onChange={(e) => setT(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && commit()} />;
+}
+
 export default function App() {
   const [st, setSt] = useState(() => ({ ...START, ...loadState() }));
   const [tab, setTab] = useState('players');
   const [job, setJob] = useState(null); // { name, done, total }
   const [msg, setMsg] = useState(null); // { text, bad }
-  const file = useRef(null);
+  const file = useRef(null), dlg = useRef(null), opts = useRef(null), area = useRef(null);
+  const [bad, setBad] = useState(''), [copied, setCopied] = useState('');
   const set = (patch) => setSt((o) => ({ ...o, ...(typeof patch === 'function' ? patch(o) : patch) }));
 
   useEffect(() => { const t = setTimeout(() => saveState(st), 300); return () => clearTimeout(t); }, [st]);
@@ -39,10 +47,13 @@ export default function App() {
   const slate = st.slates[slateKey], raw = slate?.players ?? sample;
   const players = useMemo(() => derive(raw, site, type), [raw, site, type]);
   const byId = useMemo(() => new Map(players.map((p) => [p.id, p])), [players]);
-  const rulesKey = `${type}-${mode}`, first = presetsFor(mode, type)[mode === 'cash' ? 'h2h' : 'mid'];
+  const rulesKey = `${type}-${mode}`, presets = presetsFor(mode, type), first = presets[mode === 'cash' ? 'h2h' : 'mid'];
   const s = { ...first, ...st.settings[rulesKey] }, build = st.builds[buildKey], lineups = build?.lineups ?? [];
 
   const setS = (patch) => set((o) => ({ settings: { ...o.settings, [rulesKey]: { ...first, ...o.settings[rulesKey], ...patch } } }));
+  const usePreset = (label) => setS({ ...Object.values(presets).find((p) => p.label === label), groups: s.groups });
+  const preset = Object.values(presets).find((p) => p.label === s.label) ?? first; // the preset these settings started from
+  const changed = Object.keys(preset).filter((k) => !['label', 'count', 'seed', 'groups'].includes(k) && String(s[k]) !== String(preset[k])).length;
   const setPlayers = (next) => set((o) => {
     const cur = o.slates[slateKey];
     return { slates: { ...o.slates, [slateKey]: { ...cur, name: cur?.name ?? null, players: next(cur?.players ?? sample) } } };
@@ -69,73 +80,109 @@ export default function App() {
   const rates = (draws) => start('Solving simulated slates', 'optimals', { s, draws }, (r) => set((o) => ({ optimals: { ...o.optimals, [buildKey]: r } })));
   const without = (o, key) => Object.fromEntries(Object.entries(o).filter(([k]) => !k.startsWith(key)));
 
-  const readFile = async (f) => {
-    if (!f) return;
+  // Returns true once a slate (or fresh projections for the loaded one) is in place.
+  const loadSlate = (text, label) => {
     try {
-      const text = await f.text(), r = importSlate(text), key = `${r.site}-${r.type}`, old = st.slates[key];
-      let info = `Loaded ${r.players.length} players for ${SITES[r.site].name}. `;
+      const r = importSlate(text), key = `${r.site}-${r.type}`, old = st.slates[key];
+      let kept = {}, info = `Loaded ${r.players.length} players for ${SITES[r.site].name}. `;
       if (r.noIds && old?.name && !old.noIds) { // projections for a slate that is already loaded with upload IDs
         const m = importProjections(text, old.players);
         if (m.matched >= old.players.length / 3) {
           set((o) => ({ siteKey: r.site, type: r.type, slates: { ...o.slates, [key]: { ...old, players: m.players } } }));
           setTab('players'); setMsg({ text: `Updated projections for ${m.matched} players on your loaded ${SITES[r.site].name} slate.` });
-          return;
+          return true;
         }
       }
-      if (r.noIds) info += `The site was worked out from the salaries. This file has projections but no upload IDs, so import the ${SITES[r.site].name} salary file next. Your projections will carry over.`;
+      if (r.noIds) info += `${r.guessed ? 'The site was worked out from the salaries. ' : ''}You can build now and enter lineups by hand. To upload them instead, also import the ${SITES[r.site].name} salary file. Your projections will carry over.`;
       else {
         const c = old?.noIds ? carryOver(old.players, r.players) : null;
-        if (c && c.matched >= r.players.length / 3) { r.players = c.players; info += `Projections carried over for ${c.matched} of them, and lineups can now be uploaded.`; }
+        if (c && c.matched >= r.players.length / 3) {
+          r.players = c.players;
+          kept = Object.fromEntries(Object.entries(st.builds).filter(([k]) => k.startsWith(key)).map(([k, b]) => [k, { lineups: withIds(b.lineups, c.ids) }]).filter(([, b]) => b.lineups.length));
+          const n = Object.values(kept).reduce((a, b) => a + b.lineups.length, 0);
+          info += `Projections carried over for ${c.matched} of them. ${n ? `Your ${n} lineups now have upload IDs, so download them again.` : 'Build your lineups again to get an upload file.'}`;
+        }
         else info += "Projections start as each player's season average, so add your own before you enter a contest.";
       }
       set((o) => ({
-        siteKey: r.site, type: r.type, slates: { ...o.slates, [key]: { name: f.name, players: r.players, noIds: r.noIds } },
-        builds: without(o.builds, key), optimals: without(o.optimals, key),
+        siteKey: r.site, type: r.type, slates: { ...o.slates, [key]: { name: label, players: r.players, noIds: r.noIds } },
+        builds: { ...without(o.builds, key), ...kept }, optimals: without(o.optimals, key),
         settings: Object.fromEntries(Object.entries(o.settings).map(([k, v]) => [k, { ...v, groups: [] }])),
       }));
       setTab('players');
       setMsg({ text: info });
-    } catch (e) { setMsg({ text: e.message, bad: true }); }
+      return true;
+    } catch (e) { setBad(e.message); return false; }
   };
+  const take = (text, label) => { setBad(''); if (loadSlate(text, label)) { area.current.value = ''; dlg.current.close(); } };
   const resetSample = () => set((o) => {
     const { [slateKey]: _, ...slates } = o.slates;
     return { slates, builds: without(o.builds, slateKey), optimals: without(o.optimals, slateKey) };
   });
   const csv = () => exportUpload(lineups, players, siteKey, site, type);
-  const download = async () => { try { await saveFile(`${siteKey}-${mode}-lineups.csv`, csv()); } catch (e) { setMsg({ text: e?.message || 'The file was not saved. Use Copy instead.', bad: true }); } };
+  const download = async () => { try { await saveFile(`${siteKey}-${mode}-lineups${!slate?.name || slate.noIds ? '-names-only' : ''}.csv`, csv()); } catch (e) { setMsg({ text: e?.message || 'The file was not saved. Use Copy instead.', bad: true }); } };
   const copy = async () => { try { await navigator.clipboard.writeText(csv()); setMsg({ text: 'Lineups copied as CSV.' }); } catch { setMsg({ text: 'The browser blocked copying. Use Download instead.', bad: true }); } };
 
   return (
     <>
       <header>
         <h1>DFS Experience</h1>
-        <Seg label="Site" value={siteKey} onChange={(v) => set({ siteKey: v })} options={[['dk', 'DraftKings'], ['fd', 'FanDuel']]} />
-        <Seg label="Slate" value={type} onChange={(v) => set({ type: v })} options={[['classic', 'Main slate'], ['showdown', siteKey === 'dk' ? 'Showdown' : 'Single game']]} />
-        <button className="look" type="button" onClick={() => set({ theme: st.theme === 'dark' ? 'light' : 'dark' })}>{st.theme === 'dark' ? 'Light' : 'Dark'} mode</button>
+        <div className="slate">
+          <p>{slate?.name ? <><b>{slate.name}</b>, {raw.length} players{slate.noIds ? ', no upload IDs' : ''}</> : <><b>Sample slate</b>, invented players</>}</p>
+          {slate && <button type="button" className="quiet" onClick={resetSample}>Reset</button>}
+          <button type="button" onClick={() => { setBad(''); dlg.current.showModal(); }}>Import slate</button>
+        </div>
+        <button className="look" type="button" aria-label={`${st.theme === 'dark' ? 'Light' : 'Dark'} mode`} onClick={() => set({ theme: st.theme === 'dark' ? 'light' : 'dark' })}><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" /><path d="M8 2a6 6 0 0 1 0 12z" /></svg></button>
       </header>
 
-      <div className="slate">
-        <p>{slate?.name ? <><b>{slate.name}</b>, {raw.length} players{slate.noIds ? ', no upload IDs' : ''}</> : <><b>Sample NFL slate.</b> Players, salaries and projections are invented.</>}</p>
-        <button type="button" onClick={() => file.current.click()}>Import slate CSV</button>
-        {slate && <button type="button" className="quiet" onClick={resetSample}>Back to sample</button>}
-        <input ref={file} id="salary-file" type="file" accept=".csv,text/csv" hidden onChange={(e) => { readFile(e.target.files[0]); e.target.value = ''; }} />
+      <div className="ctl">
+        <Seg label="Site" value={siteKey} onChange={(v) => set({ siteKey: v })} options={[['dk', 'DraftKings'], ['fd', 'FanDuel']]} />
+        <Seg label="Slate" value={type} onChange={(v) => set({ type: v })} options={[['classic', 'Main slate'], ['showdown', siteKey === 'dk' ? 'Showdown' : 'Single game']]} />
+        <Seg label="Contest type" value={mode} onChange={(v) => set({ mode: v })} options={[['cash', 'Cash'], ['gpp', 'GPP']]} />
+        <Seg label="Presets" value={s.label} onChange={(v) => usePreset(v)} options={Object.values(presets).map((p) => [p.label, p.label])} />
+        <div className="go">
+          {job ? (
+            <><progress max={job.total || 1} value={job.total ? job.done : undefined} aria-label={job.name} />
+              <span role="status">{job.name}{job.total ? `: ${job.done} of ${job.total}` : '…'}</span><button type="button" onClick={cancelJob}>Cancel</button></>
+          ) : <>
+            <button type="button" onClick={() => opts.current.showModal()}>Settings{changed ? ` (${changed})` : ''}</button>
+            <Count value={s.count} onChange={(v) => setS({ count: v })} />
+            <button type="button" className="build" onClick={optimize}>Build {s.count === 1 ? 'lineup' : 'lineups'}</button>
+          </>}
+        </div>
       </div>
 
-      <main>
-        <aside>
-          <div className="mode" role="group" aria-label="Contest type">
-            <button type="button" aria-pressed={mode === 'cash'} onClick={() => set({ mode: 'cash' })}><b>Cash</b><span>Safe floor, beat half the field</span></button>
-            <button type="button" aria-pressed={mode === 'gpp'} onClick={() => set({ mode: 'gpp' })}><b>GPP</b><span>Ceiling, stacks, low ownership</span></button>
-          </div>
-          <Settings key={buildKey} {...{ s, setS, mode, type, site, players, byId }} />
-          <div className="go">
-            {job ? (
-              <><progress max={job.total || 1} value={job.total ? job.done : undefined} aria-label={job.name} />
-                <div><span role="status">{job.name}{job.total ? `: ${job.done} of ${job.total}` : '…'}</span><button type="button" onClick={cancelJob}>Cancel</button></div></>
-            ) : <button type="button" className="build" onClick={optimize}>Build {s.count} {s.count === 1 ? 'lineup' : 'lineups'}</button>}
-          </div>
-        </aside>
+      <dialog ref={opts} className="sheet" aria-labelledby="opts-h" onClick={(e) => e.target === opts.current && opts.current.close()}>
+        <div className="top"><h2 id="opts-h">{mode === 'cash' ? 'Cash' : 'GPP'} settings</h2>
+          {changed > 0 && <button type="button" className="quiet" onClick={() => usePreset(preset.label)}>Reset to {preset.label}</button>}
+          <button type="button" className="build" onClick={() => opts.current.close()}>Done</button></div>
+        <Settings key={buildKey} {...{ s, setS, mode, type, site, players, byId }} />
+      </dialog>
 
+      <dialog ref={dlg} aria-labelledby="slate-h">
+        <h2 id="slate-h">Import a slate</h2>
+        <p>Use a projections file from <a href="https://www.dailyfantasyfuel.com/nfl/projections/">Daily Fantasy Fuel</a>, or the player list from a DraftKings or FanDuel contest page.</p>
+        <button type="button" className="build" onClick={() => file.current.click()}>Choose a CSV file</button>
+        <input ref={file} id="salary-file" type="file" accept=".csv,.txt,text/csv,text/plain" hidden onChange={async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) take(await f.text(), f.name); }} />
+        <label htmlFor="slate-text">Or paste the rows here</label>
+        <textarea id="slate-text" ref={area} rows="7" placeholder={'Player,Pos,Team,Opp,Salary,Proj,Own\nGrant Kessler,QB,HOU,IND,6900,21.8,13'} />
+        <details>
+          <summary>On an iPhone? Set up a one-tap copy</summary>
+          <p>Daily Fantasy Fuel's CSV button does not work on iPhones. This Safari bookmark copies the same players instead. You set it up once.</p>
+          <ol>
+            <li>Copy the bookmark code. <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(bookmark); setCopied('Copied.'); } catch { setCopied('Copying was blocked. Select all the code below and copy it.'); } }}>Copy code</button> <span role="status">{copied}</span>
+              <input id="bm-code" readOnly value={bookmark} aria-label="Bookmark code" onFocus={(e) => e.target.select()} /></li>
+            <li>In Safari, open any page, tap Share, then Add Bookmark. Name it Copy slate and save.</li>
+            <li>Open your bookmarks, tap Edit, tap Copy slate, and replace its address with the code.</li>
+            <li>On Daily Fantasy Fuel, log in (a free account shows every player) and open the projections for your site and slate.</li>
+            <li>Open your bookmarks and tap Copy slate, then tap Copy. Come back here and paste above.</li>
+          </ol>
+        </details>
+        {bad && <p className="note" role="alert">{bad}</p>}
+        <div><button type="button" onClick={() => take(area.current.value, 'Pasted slate')}>Load pasted rows</button><button type="button" onClick={() => dlg.current.close()}>Cancel</button></div>
+      </dialog>
+
+      <main>
         <section>
           <nav role="tablist">
             {TABS.map(([k, label]) => <button key={k} role="tab" type="button" aria-selected={tab === k} onClick={() => setTab(k)}>{label}{k === 'lineups' && lineups.length ? ` (${lineups.length})` : ''}</button>)}
@@ -143,7 +190,7 @@ export default function App() {
           {msg && <p className={msg.bad ? 'msg bad' : 'msg'} role={msg.bad ? 'alert' : 'status'}>{msg.text}<button type="button" aria-label="Dismiss" onClick={() => setMsg(null)}>×</button></p>}
           {tab === 'players' && <Pool key={slateKey} {...{ players, mode, type, patchPlayer, setPlayers }} />}
           {!['players', 'optimals'].includes(tab) && !lineups.length && <p className="empty">No {mode === 'cash' ? 'cash' : 'GPP'} lineups yet. Press Build and they will show up here.</p>}
-          {tab === 'lineups' && !!lineups.length && <Lineups {...{ lineups, byId, site, download, copy, noIds: slate?.noIds, sim: build.sim, remove: (key) => setBuild({ lineups: lineups.filter((l) => l.key !== key) }) }} />}
+          {tab === 'lineups' && !!lineups.length && <Lineups {...{ lineups, byId, site, download, copy, siteKey, noIds: !slate?.name || slate.noIds, sample: !slate?.name, sim: build.sim, remove: (key) => setBuild({ lineups: lineups.filter((l) => l.key !== key) }) }} />}
           {tab === 'exposure' && !!lineups.length && <Exposure {...{ lineups, byId, type, site }} />}
           {tab === 'optimals' && <Optimals {...{ data: st.optimals[buildKey], byId, type, site, busy: !!job, run: rates }} />}
           {tab === 'sim' && !!lineups.length && <Sim key={buildKey} {...{ lineups, byId, mode, type, sim: build.sim, simulate, busy: !!job, keep: (n) => { const best = [...build.sim.lineups].sort((a, b) => b.roi - a.roi).slice(0, n).map((r) => r.key); setBuild({ lineups: best.map((k) => lineups.find((l) => l.key === k)) }); setTab('lineups'); } }} />}
