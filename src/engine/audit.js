@@ -1,6 +1,6 @@
 // Checks a finished lineup against the rules without trusting the solver.
 // The idea comes from validateLineup in github.com/nothans/dfs-optimizer.
-import { captainSalary } from './rules.js';
+import { captainSalary, posOf, slotTakes } from './rules.js';
 
 export function auditLineup(lineup, byId, site, type, s) {
   const bad = [], ps = lineup.slots.map((q) => byId.get(q.id));
@@ -15,7 +15,7 @@ export function auditLineup(lineup, byId, site, type, s) {
   if (new Set(ps.map((p) => p.team)).size < 2) bad.push('needs players from both teams');
   if (type === 'classic') {
     lineup.slots.forEach((q, i) => {
-      const ok = q.slot === 'FLEX' ? s.flex.includes(ps[i].pos) : ps[i].pos === (q.slot === 'DEF' ? 'DST' : q.slot);
+      const ok = site.sport === 'nba' ? posOf(ps[i]).some((x) => slotTakes(q.slot).includes(x)) : q.slot === 'FLEX' ? s.flex.includes(ps[i].pos) : ps[i].pos === (q.slot === 'DEF' ? 'DST' : q.slot);
       if (!ok) bad.push(`${ps[i].name} cannot play ${q.slot}`);
     });
     if (most('team') > site.classic.maxPerTeam) bad.push(`more than ${site.classic.maxPerTeam} from one team`);

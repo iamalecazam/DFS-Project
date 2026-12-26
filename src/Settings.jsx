@@ -1,3 +1,4 @@
+import { posText, rosterSize } from './engine/rules.js';
 import { money } from './lib.js';
 
 // Always lists the current value, even when it is not one of the usual choices.
@@ -15,7 +16,7 @@ const Check = ({ id, label, value, onChange }) => <label className="check" htmlF
 const pct = (v) => `${v}%`, limit = (v) => (v ? `${v}%` : 'No limit');
 
 function Groups({ groups, onChange, players, byId }) {
-  const label = (p) => `${p.name} (${p.team} ${p.pos})`;
+  const label = (p) => `${p.name} (${p.team} ${posText(p)})`;
   const edit = (i, patch) => onChange(groups.map((g, k) => (k === i ? { ...g, ...patch } : g)));
   const addTo = (i, e) => {
     const p = players.find((x) => label(x) === e.target.value);
@@ -39,11 +40,11 @@ function Groups({ groups, onChange, players, byId }) {
   );
 }
 
-export default function Settings({ s, setS, mode, type, site, players, byId }) {
-  const cash = mode === 'cash', classic = type === 'classic', size = classic ? 9 : 6;
+export default function Settings({ s, setS, mode, type, sport, site, players, byId }) {
+  const cash = mode === 'cash', classic = type === 'classic', nfl = sport === 'nfl', size = rosterSize(site, type);
   const bind = (k) => ({ id: `set-${k}`, value: s[k], onChange: (v) => setS({ [k]: v }) });
   const upTo = (n, none) => Array.from({ length: n + 1 }, (_, i) => [i, i ? String(i) : none]);
-  const stacks = <>
+  const stacks = nfl && <>
     <Pick {...bind('stack')} label={classic ? 'Receivers with your QB' : 'Receivers with a captain QB'} options={upTo(3, 'No rule')} />
     <Pick {...bind('bring')} label="Opponents in the stack" options={upTo(2, 'No rule')} />
   </>;
@@ -60,17 +61,17 @@ export default function Settings({ s, setS, mode, type, site, players, byId }) {
           <Pick {...bind('ceilW')} label="Weight on ceiling" help="Higher chases big games" options={[0, 20, 40, 50, 60, 80, 100]} show={pct} />
           <Pick {...bind('variance')} label="Randomness" help="Varies projections between lineups" options={[0, 20, 40, 60, 80, 100]} show={pct} />
           <Pick {...bind('ownMax')} label="Skip players owned above" options={[0, 15, 20, 25, 30, 40, 50]} show={limit} />
-          <Pick {...bind('ownCap')} label="Total ownership limit" options={classic ? [0, 80, 100, 120, 150, 200] : [0, 150, 200, 250, 300, 400]} show={limit} />
+          <Pick {...bind('ownCap')} label="Total ownership limit" options={classic ? (nfl ? [0, 80, 100, 120, 150, 200] : [0, 120, 150, 180, 210, 250]) : [0, 150, 200, 250, 300, 400]} show={limit} />
         </>}
         {s.count > 1 && <Pick {...bind('uniques')} label="Different players between lineups" options={[1, 2, 3, 4, 5].filter((n) => n < size - 1)} />}
         <Pick {...bind('leave')} label="Salary you may leave" options={[0, 300, 500, 700, 1000, 1500, 2000, 3000, 6000]} show={money} />
-        <Pick {...bind('minProj')} label="Minimum projection" options={[0, 3, 5, 8, 10]} show={(v) => `${v} pts`} />
+        <Pick {...bind('minProj')} label="Minimum projection" options={nfl ? [0, 3, 5, 8, 10] : [0, 5, 10, 15, 20]} show={(v) => `${v} pts`} />
         {classic && <>
           <Pick {...bind('maxGame')} label="Most players from one game" options={[[0, 'No limit'], 2, 3, 4, 5, 6]} />
-          <Pick {...bind('maxVsDst')} label="Players against your defense" options={[[0, 'None'], [1, 'Up to 1'], [2, 'Up to 2']]} />
+          {nfl && <><Pick {...bind('maxVsDst')} label="Players against your defense" options={[[0, 'None'], [1, 'Up to 1'], [2, 'Up to 2']]} />
           <Check {...bind('second')} label="Require a second game stack" />
           <Check {...bind('oneRbPerTeam')} label="No two RBs from the same team" />
-          <fieldset><legend>FLEX can be</legend>{['RB', 'WR', 'TE'].map((p) => <Check key={p} id={`flex-${p}`} label={p} value={s.flex.includes(p)} onChange={(on) => { const f = on ? [...s.flex, p] : s.flex.filter((x) => x !== p); if (f.length) setS({ flex: f }); }} />)}</fieldset>
+          <fieldset><legend>FLEX can be</legend>{['RB', 'WR', 'TE'].map((p) => <Check key={p} id={`flex-${p}`} label={p} value={s.flex.includes(p)} onChange={(on) => { const f = on ? [...s.flex, p] : s.flex.filter((x) => x !== p); if (f.length) setS({ flex: f }); }} />)}</fieldset></>}
         </>}
         <div className="pick"><span>Player groups</span></div>
         <Groups groups={s.groups} onChange={(groups) => setS({ groups })} {...{ players, byId }} />

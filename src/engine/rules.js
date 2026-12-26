@@ -13,6 +13,38 @@ export const SITES = {
     showdown: { captain: 'MVP', flex: 'FLEX', size: 6 },
   },
 };
+// FanDuel dropped its PG, PG, SG, SG, SF, SF, PF, PF, C roster at the start of the 2026-27 season.
+const NBA = {
+  dk: {
+    ...SITES.dk, sport: 'nba', boomX: 6, bustX: 4,
+    classic: { maxPerTeam: 7, maxPerGame: 7, slots: ['PG', 'SG', 'SF', 'PF', 'C', 'G', 'F', 'UTIL'] },
+    showdown: { captain: 'CPT', flex: 'UTIL', size: 6 },
+  },
+  fd: {
+    ...SITES.fd, sport: 'nba', boomX: 6, bustX: 4,
+    classic: { maxPerTeam: 4, maxPerGame: 9, slots: ['PG', 'SG', 'SF', 'PF', 'C', 'G/F', 'F/C', 'UTIL', 'UTIL'] },
+    showdown: { captain: 'MVP', flex: 'UTIL', size: 6 },
+  },
+};
+export const SPORTS = {
+  nfl: { name: 'NFL', sites: SITES, pos: ['QB', 'RB', 'WR', 'TE', 'K', 'DST'], sample: 'Grant Kessler,QB,HOU,IND,6900,21.8,13' },
+  nba: { name: 'NBA', sites: NBA, pos: ['PG', 'SG', 'SF', 'PF', 'C'], sample: 'Grant Kessler,PG/SG,HOU,IND,6900,34.8,13' },
+};
+export const siteOf = (sport, siteKey) => (SPORTS[sport] ?? SPORTS.nfl).sites[siteKey];
+export const rosterSize = (site, type) => (type === 'showdown' ? site.showdown.size : site.classic.slots.length);
+export const posOf = (p) => p.elig ?? [p.pos]; // basketball players can fit several positions
+export const posText = (p) => posOf(p).join('/');
+
+// Which basketball positions each roster slot takes.
+const HOOPS = SPORTS.nba.pos;
+const TAKES = { G: ['PG', 'SG'], F: ['SF', 'PF'], 'G/F': ['PG', 'SG', 'SF', 'PF'], 'F/C': ['SF', 'PF', 'C'], UTIL: HOOPS };
+export const slotTakes = (slot) => TAKES[slot] ?? [slot];
+// A group of players fits the slots exactly when, for every set of positions, the players who can only
+// play those positions are no more than the slots that take one of them (Hall's theorem).
+export const slotLimits = (slots) => Array.from({ length: 30 }, (_, k) => HOOPS.filter((_, i) => ((k + 1) >> i) & 1))
+  .map((set) => ({ set, max: slots.filter((x) => slotTakes(x).some((q) => set.includes(q))).length })).filter((r) => r.max < slots.length);
+export const onlyIn = (p, set) => posOf(p).every((q) => set.includes(q));
+
 export const CAPTAIN_X = 1.5; // applies to both points and salary, on both sites
 export const CLASSIC_POS = ['QB', 'RB', 'WR', 'TE', 'DST'];
 export const FLEX_POS = ['RB', 'WR', 'TE'];
@@ -33,5 +65,13 @@ export const PRESETS = {
 };
 // One game has far fewer good lineups, so showdown needs looser limits than a full slate.
 const SHOWDOWN = { cash: { stack: 0, bring: 0, uniques: 1, leave: 2000 }, gpp: { stack: 1, bring: 0, uniques: 1, leave: 6000, maxExp: 70, second: false } };
-export const presetsFor = (mode, type) => (type === 'classic' ? PRESETS[mode]
-  : Object.fromEntries(Object.entries(PRESETS[mode]).map(([k, p]) => [k, { ...p, ...SHOWDOWN[mode], ...(p.count === 1 ? { maxExp: 100 } : {}) }])));
+// Basketball scores vary less and stacking matters less. Higher totals need a bigger ownership penalty (fadeX) to have the same pull.
+const hoops = { stack: 0, bring: 0, oneRbPerTeam: false, minProj: 10, fadeX: 2.2 };
+const NBA_PRESETS = {
+  cash: { h2h: { ...hoops, leave: 300 }, spread: { ...hoops, leave: 400 } },
+  gpp: { single: { ...hoops, leave: 500 }, mid: { ...hoops, leave: 700 }, mass: { ...hoops, leave: 1000, uniques: 2, maxExp: 45 } },
+};
+export const presetsFor = (mode, type, sport = 'nfl') => Object.fromEntries(Object.entries(PRESETS[mode]).map(([k, p]) => {
+  const nba = sport === 'nba', base = nba ? { ...p, ...NBA_PRESETS[mode][k] } : p;
+  return [k, type === 'classic' ? base : { ...base, ...SHOWDOWN[mode], ...(p.count === 1 ? { maxExp: 100 } : {}), ...(nba ? { stack: 0, minProj: 5 } : {}) }];
+}));

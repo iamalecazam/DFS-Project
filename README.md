@@ -1,6 +1,6 @@
 # Over/Under Street
 
-An NFL daily fantasy lineup optimizer for **DraftKings** and **FanDuel**, with separate **Cash** and **GPP** builds.
+An NFL and NBA daily fantasy lineup optimizer for **DraftKings** and **FanDuel**, with separate **Cash** and **GPP** builds.
 It runs entirely in the browser. There is no server and no account, and your data stays on your device.
 
 ## Run it
@@ -30,6 +30,13 @@ The slate shown before you import anything is invented.
 | Variety | Off | Correlated randomness, exposure limits, unique players |
 | Simulator | Double-up, 50/50, head-to-head | Single entry, 20-max, large field |
 
+## NBA
+
+Pick NBA in the menu at the top right. Importing an NBA file switches to it. Slates, lineups and settings are kept separately for each sport.
+Players can fill any position they are eligible for, and the latest tip-offs go in the flexible slots. FanDuel's roster is the one it
+introduced for 2026-27 (PG, SG, SF, PF, C, G/F, F/C, UTIL, UTIL). Check your first FanDuel upload: its column names come from
+published descriptions, not a real template. There are no stacking rules for NBA.
+
 ## How it works
 
 - `src/engine/rules.js`: salary caps, roster slots, presets. Change this when a site changes its rules.
@@ -41,7 +48,7 @@ The slate shown before you import anything is invented.
 
 ## Known limits
 
-- NFL only: main slates and showdown / single game.
+- NFL and NBA only: main slates and showdown / single game.
 - No projections are included and none are fetched automatically. Estimated ownership (gray numbers) is a formula based on salary and projection.
 - Correlations and scoring spreads are hand-set typical values, not fitted to past results. Prize structures are typical shapes, not a specific contest's.
 - Upload and import formats were built from published descriptions, not tested against a live contest. Check your first upload. The FanDuel single-game column names are the least certain.
@@ -124,6 +131,6 @@ Initial Release
 
 ## Player news
 
-The News tab shows a document, `news/latest`, that a scheduled Claude task writes to the hosted page's database. It is not available
+The News tab shows a document, `news/latest` for NFL or `news/nba` for NBA, that a scheduled Claude task writes to the hosted page's database. It is not available
 when the page runs from a file. `src/engine/news.js` excludes players who are out and estimates how their work shifts to the
 players behind them. Those shares are rules of thumb, not fitted to results.

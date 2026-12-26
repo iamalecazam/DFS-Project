@@ -34,7 +34,7 @@ test('importing older projections does not bring back a player the news ruled ou
 });
 test('news goes stale after three days', () => {
   const now = Date.parse('2026-12-27T12:00:00Z');
-  assert.equal(isFresh({ checkedAt: '2026-12-26T12:00:00Z' }, now), true);
-  assert.equal(isFresh({ checkedAt: '2026-12-20T12:00:00Z' }, now), false);
-  assert.equal(isFresh(null, now), false);
+  assert.equal(isFresh({ checkedAt: '2026-12-26T12:00:00Z' }, 'nfl', now), true);
+  assert.equal(isFresh({ checkedAt: '2026-12-20T12:00:00Z' }, 'nfl', now), false);
+  assert.equal(isFresh(null, 'nfl', now), false);
 });

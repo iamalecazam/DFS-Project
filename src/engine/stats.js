@@ -2,6 +2,8 @@
 // and scores move together through shared game, passing and game-script factors.
 // Loadings are hand-set to give familiar NFL correlations (QB-WR about .4,
 // QB-opposing WR about .1, QB-opposing DST negative). They are not fitted to data.
+import { rosterSize } from './rules.js';
+
 export function rng(seed) {
   let a = seed >>> 0;
   return () => {
@@ -35,7 +37,8 @@ export function sigmaOf(p) {
     const k = Z85 * Z85 - 2 * Math.log(p.ceil / p.proj);
     return Math.max(0.05, k > 0 ? Z85 - Math.sqrt(k) : Z85);
   }
-  return Math.sqrt(Math.log(1 + (CV[p.pos] ?? 0.6) ** 2));
+  const cv = p.elig ? Math.min(0.8, 0.18 + 4.5 / Math.max(1, p.proj)) : CV[p.pos] ?? 0.6; // basketball stars are steadier than bench players
+  return Math.sqrt(Math.log(1 + cv ** 2));
 }
 const quant = (m, s, z) => m * Math.exp(s * z - (s * s) / 2);
 
@@ -82,15 +85,16 @@ export function derive(players, site, type) {
       ownV: 0, lev: 0,
     };
   });
-  const pools = type === 'classic'
+  const nba = site.sport === 'nba', size = rosterSize(site, type);
+  const pools = type === 'classic' && !nba
     ? Object.entries(SLOT_SHARE).map(([pos, n]) => [out.filter((p) => p.pos === pos), n])
-    : [[out, 6]];
+    : [[out, size]];
   const jobs = pools.map(([grp, n]) => {
     const live = grp.filter((p) => p.proj >= 2 && !p.out);
     const zv = zs(live.map((p) => p.value)), zp = zs(live.map((p) => p.proj));
     const known = live.reduce((a, p) => a + (p.own ?? 0), 0);
     const guess = live.map((p, i) => (p.own == null ? i : -1)).filter((i) => i >= 0);
-    const est = (tilt) => capShares(guess.map((i) => Math.exp(1.0 * zv[i] + 0.8 * zp[i] - (tilt * live[i].salary) / 1000)), Math.max(0, n * 100 - known), type === 'classic' ? 45 : 85);
+    const est = (tilt) => capShares(guess.map((i) => Math.exp(1.0 * zv[i] + 0.8 * zp[i] - (tilt * live[i].salary) / 1000)), Math.max(0, n * 100 - known), type === 'classic' ? (nba ? 60 : 45) : 85);
     const paid = live.reduce((a, p) => a + ((p.own ?? 0) / 100) * p.salary, 0);
     return { grp, n, live, guess, est, spend: (t) => paid + est(t).reduce((a, o, k) => a + (o / 100) * live[guess[k]].salary, 0) };
   });
@@ -110,6 +114,7 @@ const LOAD = { // [game total, own passing game, opponent passing game, game scr
   QB: [0.4, 0.7, 0, 0], WR: [0.3, 0.4, 0, 0], TE: [0.3, 0.38, 0, 0],
   RB: [0.15, 0, 0, 0.3], DST: [-0.2, 0, -0.45, 0.35], K: [0.15, 0.15, 0, 0.15],
 };
+const NBA_LOAD = [0.22, 0.1, 0, 0], NBA_COMPETE = 0.15; // basketball teammates are close to independent
 const COMPETE = { WR: 1, TE: 1, RB: 0.2 }; // teammates share a fixed number of touches
 
 export function outcomeModel(players, rand) {
@@ -119,13 +124,14 @@ export function outcomeModel(players, rand) {
   const T = new Map(teams.map((t, i) => [t, i])), G = new Map(games.map((g, i) => [g, i]));
   const share = new Map();
   players.forEach((p, i) => {
-    if (!COMPETE[p.pos]) return;
+    const c = p.elig ? NBA_COMPETE : COMPETE[p.pos];
+    if (!c) return;
     const k = p.team + (p.pos === 'RB' ? 'r' : 'p');
-    if (!share.has(k)) share.set(k, { c: COMPETE[p.pos], ids: [] });
+    if (!share.has(k)) share.set(k, { c, ids: [] });
     share.get(k).ids.push(i);
   });
   const meta = players.map((p) => {
-    const l = LOAD[p.pos] ?? [0, 0, 0, 0];
+    const l = p.elig ? NBA_LOAD : LOAD[p.pos] ?? [0, 0, 0, 0];
     return { l, g: G.get(p.game), t: T.get(p.team), o: T.get(p.opp), side: p.team < p.opp ? 1 : -1, r: Math.sqrt(1 - l.reduce((a, b) => a + b * b, 0)) };
   });
   const e = new Float64Array(players.length), z = new Float64Array(players.length);
