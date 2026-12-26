@@ -31,6 +31,18 @@ function startOf(info) { // "KC@BUF 09/13/2026 01:00PM ET"
   return m ? Date.UTC(+m[3], m[1] - 1, +m[2], (+m[4] % 12) + (m[6] === 'PM' ? 12 : 0), +m[5]) : 0;
 }
 
+// The entries file DraftKings offers under Edit Entries has your lineups on the left and the player list on the right.
+// Players whose games have started read "Name (ID) (LOCKED)".
+function readEntries(rows) {
+  const head = rows[0];
+  if (head[0] !== 'Entry ID') return [];
+  const from = head.indexOf('Entry Fee') + 1, blank = head.findIndex((c, i) => i >= from && (!c || c === 'Instructions')), to = blank < 0 ? head.length : blank;
+  return rows.slice(1).filter((r) => /^\d+$/.test(r[0] ?? '')).map((r) => {
+    const cells = r.slice(from, to);
+    return { info: r.slice(0, from), head: head.slice(0, to), cells, ids: cells.map((c) => c.match(/\((\d+)\)/)?.[1] ?? '') };
+  }).filter((e) => e.ids.length && e.ids.every(Boolean));
+}
+
 export function importSalaries(text) {
   const rows = parseCsv(text);
   // DraftKings' lineup template keeps the player list to the right of blank columns, so find the header anywhere.
@@ -43,12 +55,12 @@ export function importSalaries(text) {
     const salary = toNum(g('Salary'));
     if (!salary) continue;
     if (site === 'dk') {
-      const slot = g('Roster Position'), info = g('Game Info'), teams = info.split(' ')[0].split('@');
+      const slot = g('Roster Position'), info = g('Game Info'), matchup = info.split(' ')[0], teams = matchup.includes('@') ? matchup.split('@') : [];
       const team = g('TeamAbbrev'), key = `${g('Name')}|${team}|${g('Position')}`;
       if (/CPT/.test(slot)) { type = 'showdown'; players.set(key, { ...players.get(key), cptId: g('ID') }); continue; }
       players.set(key, {
         ...players.get(key), id: g('ID'), name: g('Name'), pos: posOf(g('Position')), elig: eligOf(g('Position')), team,
-        opp: teams.find((x) => x !== team) ?? '', game: info.split(' ')[0] || team, start: startOf(info), salary, proj: toNum(g('AvgPointsPerGame')) ?? 0,
+        opp: teams.find((x) => x !== team) ?? '', game: teams.length ? matchup : team, start: startOf(info), ...(/in progress|final/i.test(info) ? { live: true } : {}), salary, proj: toNum(g('AvgPointsPerGame')) ?? 0,
       });
     } else {
       const status = g('Injury Indicator').toUpperCase(), pos = posOf(g('Position'));
@@ -65,7 +77,7 @@ export function importSalaries(text) {
   list.forEach((p) => { if (p.pos === 'FB') p.pos = 'RB'; });
   const nba = isHoops(list), known = forSport(list, nba);
   if (known.length < list.length / 2) throw new Error('This looks like another sport. Only NFL and NBA slates are supported.');
-  return { sport: nba ? 'nba' : 'nfl', site, type, players: known };
+  return { sport: nba ? 'nba' : 'nfl', site, type, players: known, entries: readEntries(rows) };
 }
 
 export const nameKey = (n) => n.toLowerCase().normalize('NFD').replace(/[^a-z ]/g, '').replace(/ (jr|sr|ii|iii|iv|v)$/, '').replace(/ /g, '');
@@ -155,6 +167,7 @@ export function importSlate(text) {
     return { sport: nba ? 'nba' : 'nfl', site, type, players: [...new Map(players.map((p) => [p.id, p])).values()], noIds: true, guessed: !named };
   }
 }
+const hasMatchup = (p) => /[@-]/.test(p.game);
 // Keep projections and edits when the site's own salary file (with IDs) replaces a slate without them.
 export function carryOver(from, to) {
   const find = matcher(from), ids = new Map(); let n = 0;
@@ -164,7 +177,8 @@ export function carryOver(from, to) {
     n++;
     if (o.salary === p.salary) ids.set(o.id, p.id);
     const { proj, floor, ceil, own, alts, total, implied, lock, minExp, maxExp, news, newsOut, boost } = o;
-    return { ...p, proj, floor, ceil, own, alts, total, implied, lock, minExp, maxExp, news, newsOut, boost, status: o.status || p.status, out: o.out || p.out };
+    const game = !hasMatchup(p) && o.game ? { game: o.game, opp: o.opp, start: o.start } : {}; // DraftKings drops the matchup once a game starts
+    return { ...p, ...game, proj, floor, ceil, own, alts, total, implied, lock, minExp, maxExp, news, newsOut, boost, status: o.status || p.status, out: o.out || p.out };
   });
   return { players, matched: n, ids };
 }
@@ -177,6 +191,10 @@ export const withIds = (lineups, ids) => lineups.filter((l) => l.ids.every((i) =
 const esc = (v) => { const s = String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 export function exportUpload(lineups, players, siteKey, site, type) {
   const by = new Map(players.map((p) => [p.id, p]));
+  if (siteKey === 'dk' && lineups.length && lineups.every((l) => l.entry)) { // edited entries go back with their entry IDs, and locked cells exactly as they came
+    const rows = lineups.map((l) => [...l.entry.info, ...l.slots.map((q, i) => (l.entry.ids?.[i] === q.id ? l.entry.cells[i] : `${by.get(q.id).name} (${q.id})`))]);
+    return [lineups[0].entry.head, ...rows].map((r) => r.map(esc).join(',')).join('\n') + '\n';
+  }
   const head = type === 'classic' ? site.classic.slots : [site.showdown.captain, ...Array(5).fill(site.showdown.flex)];
   if (type === 'showdown' && siteKey === 'fd') head.splice(0, 6, 'MVP - 1.5X Points', ...Array(5).fill(site.sport === 'nba' ? 'UTIL' : 'AnyFLEX'));
   const cell = (q, i) => {

@@ -1,6 +1,7 @@
 import loadHighs from 'highs';
 import wasm from 'highs/runtime?url&inline';
 import { optimize, optimalRates } from './engine/optimizer.js';
+import { lateSwap } from './engine/lateswap.js';
 import { simulate } from './engine/contest.js';
 import { siteOf } from './engine/rules.js';
 
@@ -14,7 +15,7 @@ self.onmessage = async ({ data }) => {
   try {
     const args = { ...data.args, site: siteOf(data.args.sport, data.args.siteKey), onProgress };
     if (data.job !== 'simulate') highs ??= await loadHighs({ instantiateWasm });
-    self.postMessage({ result: data.job === 'simulate' ? simulate(args) : await (data.job === 'optimize' ? optimize : optimalRates)({ ...args, highs }) });
+    self.postMessage({ result: data.job === 'simulate' ? simulate(args) : await ({ optimize, optimals: optimalRates, swap: lateSwap })[data.job]({ ...args, highs }) });
   } catch (e) {
     self.postMessage({ error: e?.message || String(e) });
   }

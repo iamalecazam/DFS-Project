@@ -4,7 +4,7 @@ import { rng, outcomeModel } from './stats.js';
 import { auditLineup } from './audit.js';
 
 const num = (v) => { const r = Math.round(v * 1e4) / 1e4; return Object.is(r, -0) ? 0 : r; };
-const expr = (terms) => terms.filter(([c]) => num(c) !== 0)
+export const expr = (terms) => terms.filter(([c]) => num(c) !== 0)
   .map(([c, v]) => `${c < 0 ? '-' : '+'} ${Math.abs(num(c))} ${v}`).join('\n ');
 const isPass = (p) => p.pos === 'WR' || p.pos === 'TE';
 const isSkill = (p) => isPass(p) || p.pos === 'RB';
@@ -114,7 +114,7 @@ export function arrange(picks, site, type, captain) {
 }
 
 // Fill basketball slots so the latest tip-offs sit in the slots that take the most positions, for late swap.
-function arrangeHoops(picks, slots) {
+export function arrangeHoops(picks, slots) {
   const ps = [...picks].sort((a, b) => (a.start ?? 0) - (b.start ?? 0) || b.salary - a.salary), n = slots.length;
   const best = Array(1 << n).fill(-1), from = Array(1 << n).fill(-1);
   best[0] = 0;
@@ -221,8 +221,7 @@ export async function optimize({ highs, site, type, players, s, onProgress = () 
   return { lineups, notes };
 }
 
-export function summarize(picks, site, type, cap) {
-  const slots = arrange(picks, site, type, cap);
+export function summarize(picks, site, type, cap, slots = arrange(picks, site, type, cap)) {
   const x = (p) => (p === cap ? CAPTAIN_X : 1);
   const tot = (f) => picks.reduce((a, p) => a + f(p) * x(p), 0);
   return {

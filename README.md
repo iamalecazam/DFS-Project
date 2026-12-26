@@ -37,6 +37,14 @@ Players can fill any position they are eligible for, and the latest tip-offs go 
 introduced for 2026-27 (PG, SG, SF, PF, C, G/F, F/C, UTIL, UTIL). Check your first FanDuel upload: its column names come from
 published descriptions, not a real template. There are no stacking rules for NBA.
 
+### Late swap (DraftKings NBA main slates)
+
+On DraftKings, open Edit Entries for the slate, download `DKEntries.csv`, and import it. Your entered lineups load with their entry IDs.
+Update projections if you can, then press **Find swaps** on the Lineups tab. Players whose games have started stay in their exact spots,
+and the rest are solved again from players who have not tipped off. A healthy player is only swapped for a gain of at least half a point.
+The download has the same columns, ready to upload. Lineups built from a DraftKings player list work too, and show each change to enter by hand.
+The file format comes from published descriptions, not a real contest file.
+
 ## How it works
 
 - `src/engine/rules.js`: salary caps, roster slots, presets. Change this when a site changes its rules.
@@ -44,6 +52,7 @@ published descriptions, not a real template. There are no stacking rules for NBA
 - `src/engine/stats.js`: player ranges, ownership estimates and correlated outcomes.
 - `src/engine/contest.js`: field generator, payouts and contest simulator.
 - `src/engine/audit.js`: rechecks every lineup against the rules without using the solver.
+- `src/engine/lateswap.js`: works out what has started and re-solves the open spots.
 - `src/engine/csv.js`: imports and upload files.
 
 ## Known limits
