@@ -69,7 +69,7 @@ export default function Pool({ players, mode, type, patchPlayer, setPlayers }) {
               </td>
               <td className="name"><b>{p.name}</b>{p.status && <em>{p.status}</em>}<span><i className={p.pos}>{p.pos}</i> {p.team} {p.game.startsWith(`${p.team}@`) ? '@' : 'vs'} {p.opp}</span></td>
               <td>{money(p.salary)}</td>
-              <td><Num label={`Projection for ${p.name}`} value={p.proj} onSave={(v) => patchPlayer(p.id, { proj: v ?? 0, floor: null, ceil: null })} /></td>
+              <td><Num label={`Projection for ${p.name}`} value={p.proj} onSave={(v) => patchPlayer(p.id, { proj: v ?? 0, floor: null, ceil: null, boost: null })} /></td>
               {extra.map((k) => <td key={k} className={k === 'lev' ? (p.lev > 2 ? 'up' : p.lev < -2 ? 'down' : '') : k}>{COL[k].show(COL[k].get(p))}</td>)}
               {!cash && <td><Num label={`Ownership for ${p.name}`} max={100} value={p.own} placeholder={f1(p.ownV)} onSave={(v) => patchPlayer(p.id, { own: v })} /></td>}
               {!cash && full && <td><Num label={`Minimum exposure for ${p.name}`} max={100} value={p.minExp} placeholder="0" onSave={(v) => patchPlayer(p.id, { minExp: v })} /></td>}

@@ -4,6 +4,22 @@ const KEY = 'dfs-experience-v1'; // the app's old name, kept so saved slates and
 export const loadState = () => { try { return JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { return {}; } };
 export const saveState = (s) => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* private mode or full: carry on without saving */ } };
 
+// Follows the news document the scheduled monitor writes. Reports (news, state), where state explains a missing document.
+export function watchNews(report) {
+  let stop = null, dead = false;
+  if (!window.claude?.use) { report(null, 'off'); return () => {}; }
+  const late = setTimeout(() => report(null, 'off'), 10000);
+  window.claude.use('db').then((db) => {
+    if (dead) return;
+    if (!db) { clearTimeout(late); report(null, 'off'); return; }
+    stop = db.doc('news/latest').onSnapshot((s) => {
+      if (!s.exists && s.metadata.fromCache) return;
+      clearTimeout(late); report(s.exists ? s.data() : null, 'none');
+    }, () => { clearTimeout(late); report(null, 'off'); });
+  });
+  return () => { dead = true; clearTimeout(late); stop?.(); };
+}
+
 let worker = null, rejectJob = null;
 export function runJob(job, args, onProgress) {
   worker ??= new EngineWorker();

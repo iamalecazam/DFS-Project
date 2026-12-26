@@ -121,3 +121,9 @@ Initial Release
 - Implimentation of Desktop Application via Electron
 - Implimentation of React Native App for mobile
 - Bug Fix
+
+## Player news
+
+The News tab shows a document, `news/latest`, that a scheduled Claude task writes to the hosted page's database. It is not available
+when the page runs from a file. `src/engine/news.js` excludes players who are out and estimates how their work shifts to the
+players behind them. Those shares are rules of thumb, not fitted to results.
