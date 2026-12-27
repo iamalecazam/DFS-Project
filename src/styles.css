@@ -95,4 +95,5 @@ footer{padding:16px;border-top:1px solid var(--line)}
 .name .tag{margin-left:6px;padding:1px 6px;font-weight:700}:is(.Out,.Doubtful).tag{color:var(--down)}.Questionable.tag{color:var(--hot)}[data-look=light] .Questionable.tag{color:#7a5600}
 .health+.msg{margin:0 0 12px}
 .msg.avgs{padding-right:4px;border-color:var(--hot);margin-bottom:10px;padding-block:8px}
-.msg.avgs>span{flex:1;min-width:0}.msg.avgs button{width:auto;flex:none;font-size:14px;padding:0 12px;color:var(--link)}
+.msg:is(.avgs,.part)>span{flex:1;min-width:0}.msg:is(.avgs,.part) button{width:auto;flex:none;font-size:14px;padding:0 12px;color:var(--link)}
+.msg.part{margin-bottom:10px}

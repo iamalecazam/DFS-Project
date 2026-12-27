@@ -78,6 +78,9 @@ export default function App() {
   const gone = [...new Set(lineups.flatMap((l) => l.ids))].map((id) => byId.get(id)).filter((p) => p?.newsOut && p.out && !(live && started(p, now)));
   const hit = lineups.filter((l) => l.ids.some((id) => gone.some((p) => p.id === id))).length;
   const alerts = players.filter((p) => p.newsOut && p.out && p.proj >= 5).length;
+  const parked = st.builds[`${buildKey}-entries`]?.lineups ?? []; // entered lineups set aside while building new ones
+  const park = () => { setMsg(null); set((o) => ({ builds: { ...o.builds, [`${buildKey}-entries`]: { lineups }, [buildKey]: { lineups: [] } } })); };
+  const unpark = () => { setMsg(null); set((o) => ({ builds: { ...o.builds, [`${buildKey}-entries`]: { lineups: [] }, [buildKey]: { lineups: parked } } })); };
   const setBuild = (b) => set((o) => ({ builds: { ...o.builds, [buildKey]: b } }));
 
   const start = async (name, kind, args, done) => {
@@ -190,8 +193,8 @@ export default function App() {
               <span role="status">{job.name}{job.total ? `: ${job.done} of ${job.total}` : '…'}</span><button type="button" onClick={cancelJob}>Cancel</button></>
           ) : <>
             <button type="button" onClick={() => opts.current.showModal()}>Settings{changed ? ` (${changed})` : ''}</button>
-            <Count value={s.count} onChange={(v) => setS({ count: v })} />
-            <button type="button" className="build" onClick={optimize}>{entered && !live ? 'Rebuild entries' : s.count === 1 ? 'Build lineup' : 'Build lineups'}</button>
+            {!(entered && !live) && <Count value={s.count} onChange={(v) => setS({ count: v })} />}
+            <button type="button" className="build" onClick={optimize}>{entered && !live ? `Rebuild all ${lineups.length} entries` : s.count === 1 ? 'Build lineup' : 'Build lineups'}</button>
           </>}
         </div>
       </div>
@@ -234,6 +237,8 @@ export default function App() {
           {msg && <p className={msg.bad ? 'msg bad' : 'msg'} role={msg.bad ? 'alert' : 'status'}>{msg.text}<button type="button" aria-label="Dismiss" onClick={() => setMsg(null)}>×</button></p>}
           {averages && <p className="msg avgs"><span><b>These are season averages, not projections for today.</b> Players with a new role are rated far too low. Import today&apos;s projections before you build.</span><button type="button" onClick={() => { setBad(''); dlg.current.showModal(); }}>Import</button></p>}
           {hit > 0 && <p className="msg bad" role="alert">{hit} of your {lineups.length} lineups use {gone.map((p) => p.name).join(', ')}, now out.{live || entered ? <button type="button" onClick={() => lateSwap('out')}>{live ? 'Late swap' : 'Replace them'}</button> : <button type="button" onClick={optimize}>Rebuild</button>}</p>}
+          {tab === 'lineups' && !job && (entered ? <p className="msg part"><span>These are your {lineups.length} entered lineups.</span><button type="button" onClick={park}>Build new ones instead</button></p>
+            : !!parked.length && <p className="msg part"><span>Your {parked.length} entered lineups are set aside. Injury alerts here do not cover them.</span><button type="button" onClick={unpark}>Go back to them</button></p>)}
           {tab === 'news' && <News key={`${slateKey}-${!!slate?.name}`} {...{ sport, news: news.data, state: news.state, players, real: !!slate?.name, patchPlayer }} />}
           {tab === 'players' && <Pool key={slateKey} {...{ sport, players, mode, type, patchPlayer, setPlayers }} />}
           {!['players', 'news', 'optimals'].includes(tab) && !lineups.length && <p className="empty">No {mode === 'cash' ? 'cash' : 'GPP'} lineups yet. Press Build and they will show up here.</p>}
