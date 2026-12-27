@@ -94,3 +94,5 @@ footer{padding:16px;border-top:1px solid var(--line)}
 .health{padding:10px 12px;margin:0 0 12px;background:var(--panel);border:1px solid var(--line);border-radius:8px}.health summary{font-weight:600;cursor:pointer}.health>div{margin:10px 0}.health .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.health .chips [aria-pressed=true]{background:var(--pick);border-color:var(--link)}.health small{color:var(--dim)}
 .name .tag{margin-left:6px;padding:1px 6px;font-weight:700}:is(.Out,.Doubtful).tag{color:var(--down)}.Questionable.tag{color:var(--hot)}[data-look=light] .Questionable.tag{color:#7a5600}
 .health+.msg{margin:0 0 12px}
+.msg.avgs{padding-right:4px;border-color:var(--hot);margin-bottom:10px;padding-block:8px}
+.msg.avgs>span{flex:1;min-width:0}.msg.avgs button{width:auto;flex:none;font-size:14px;padding:0 12px;color:var(--link)}

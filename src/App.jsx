@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { SPORTS, siteOf, presetsFor } from './engine/rules.js';
 import { derive } from './engine/stats.js';
 import { sampleSlate } from './engine/sample.js';
-import { nameKey, teamKey, importSlate, importProjections, carryOver, withIds, exportUpload } from './engine/csv.js';
-import { easternNow, started, lineupsFromEntries } from './engine/lateswap.js';
+import { nameKey, teamKey, importSlate, importProjections, onlyAverages, carryOver, withIds, exportUpload } from './engine/csv.js';
+import { easternNow, started, lineupsFromEntries, mostEntries, fillEntries } from './engine/lateswap.js';
 import { bookmark } from './bookmarklet.js';
 import { applyNews, isFresh } from './engine/news.js';
 import { watchNews, loadState, saveState, runJob, cancelJob, saveFile } from './lib.js';
@@ -86,14 +86,21 @@ export default function App() {
     catch (e) { if (e.message !== 'cancelled') setMsg({ text: e.message, bad: true }); }
     setJob(null);
   };
-  const optimize = () => start('Building lineups', 'optimize', { s }, (r) => {
-    setBuild({ lineups: r.lineups });
-    if (r.notes.length) setMsg({ text: r.notes.join(' '), bad: !r.lineups.length });
+  const averages = !!slate?.name && !slate.noIds && onlyAverages(slate.players);
+  const optimize = () => (entered && live ? setMsg({ text: 'Games have started, so your entered lineups cannot be rebuilt from scratch. Use Late swap below instead.', bad: true }) : start('Building lineups', 'optimize', { s: entered ? { ...s, count: mostEntries(lineups) } : s }, (r) => {
+    if (entered && r.lineups.length) {
+      setBuild({ lineups: fillEntries(lineups, r.lineups), before: lineups });
+      const short = mostEntries(lineups) - r.lineups.length;
+      setMsg({ text: `Rebuilt your ${lineups.length} entered lineups. Now press Download upload file and upload it under ${siteKey === 'dk' ? 'Edit Entries on DraftKings' : 'CSV Edit on FanDuel'} before the first game starts.${short > 0 ? ` Your settings only allowed ${r.lineups.length} different lineups, so some repeat within a contest.` : ''}`, bad: short > 0 });
+    } else {
+      setBuild({ lineups: r.lineups });
+      if (r.notes.length) setMsg({ text: r.notes.join(' '), bad: !r.lineups.length });
+    }
     if (r.lineups.length) {
       setTab('lineups');
       if (window.innerWidth <= 860) setTimeout(() => document.querySelector('nav').scrollIntoView(), 50); // stacked layout: jump to the results
     }
-  });
+  }));
   const lateSwap = (how) => start('Finding swaps', 'swap', { s, lineups, how, now: easternNow() }, (r) => {
     setBuild({ lineups: r.lineups, before: lineups });
     const stuck = r.stuck ? ` ${r.stuck} could not be fixed under ${site.name}'s rules, so they were left alone.` : '';
@@ -122,6 +129,7 @@ export default function App() {
           setTab('players'); setMsg({ text: `Updated projections for ${m.matched} players on your loaded ${siteName} slate.` });
           return true;
         }
+        if (!old.noIds && r.type === 'classic' && r.players.length <= 30) throw new Error(`That page only had ${r.players.length} players, so nothing was changed. Daily Fantasy Fuel shows the full list after you log in. Log in there, reload the projections page, then copy it again.`);
       }
       if (r.noIds) info += `${r.guessed ? 'The site was worked out from the salaries. ' : ''}You can build now and enter lineups by hand. To upload them instead, also import the ${siteName} salary file. Your projections will carry over.${r.sport === 'nba' && !r.players.some((p) => p.elig.length > 1) ? ' Players only have one position each here. If you use the iPhone bookmark, replace its code with the new one from the import window to bring in second positions.' : ''}`;
       else {
@@ -183,7 +191,7 @@ export default function App() {
           ) : <>
             <button type="button" onClick={() => opts.current.showModal()}>Settings{changed ? ` (${changed})` : ''}</button>
             <Count value={s.count} onChange={(v) => setS({ count: v })} />
-            <button type="button" className="build" onClick={optimize}>Build {s.count === 1 ? 'lineup' : 'lineups'}</button>
+            <button type="button" className="build" onClick={optimize}>{entered && !live ? 'Rebuild entries' : s.count === 1 ? 'Build lineup' : 'Build lineups'}</button>
           </>}
         </div>
       </div>
@@ -224,6 +232,7 @@ export default function App() {
             {TABS.map(([k, label]) => <button key={k} role="tab" type="button" aria-selected={tab === k} onClick={() => setTab(k)}>{label}{k === 'lineups' && lineups.length ? ` (${lineups.length})` : k === 'news' && alerts ? ` (${alerts})` : ''}</button>)}
           </nav>
           {msg && <p className={msg.bad ? 'msg bad' : 'msg'} role={msg.bad ? 'alert' : 'status'}>{msg.text}<button type="button" aria-label="Dismiss" onClick={() => setMsg(null)}>×</button></p>}
+          {averages && <p className="msg avgs"><span><b>These are season averages, not projections for today.</b> Players with a new role are rated far too low. Import today&apos;s projections before you build.</span><button type="button" onClick={() => { setBad(''); dlg.current.showModal(); }}>Import</button></p>}
           {hit > 0 && <p className="msg bad" role="alert">{hit} of your {lineups.length} lineups use {gone.map((p) => p.name).join(', ')}, now out.{live || entered ? <button type="button" onClick={() => lateSwap('out')}>{live ? 'Late swap' : 'Replace them'}</button> : <button type="button" onClick={optimize}>Rebuild</button>}</p>}
           {tab === 'news' && <News key={`${slateKey}-${!!slate?.name}`} {...{ sport, news: news.data, state: news.state, players, real: !!slate?.name, patchPlayer }} />}
           {tab === 'players' && <Pool key={slateKey} {...{ sport, players, mode, type, patchPlayer, setPlayers }} />}

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { SITES, presetsFor, slotTakes } from '../src/engine/rules.js';
 import { derive } from '../src/engine/stats.js';
 import { sampleSlate } from '../src/engine/sample.js';
-import { lateSwap, started, lineupsFromEntries } from '../src/engine/lateswap.js';
-import { importSlate, exportUpload } from '../src/engine/csv.js';
+import { lateSwap, started, lineupsFromEntries, mostEntries, fillEntries } from '../src/engine/lateswap.js';
+import { importSlate, exportUpload, onlyAverages } from '../src/engine/csv.js';
 import { highs, run, count } from './helpers.js';
 
 const s = presetsFor('gpp', 'classic').mid, LATE = ['BUF@KC', 'PHI@SF', 'DET@DAL', 'GB@CHI'];
@@ -90,4 +90,21 @@ for (const style of ['ID:Name', 'ID']) test(`a FanDuel CSV Edit file (${style}) 
   assert.equal(out.length, 17); assert.ok(!out.join().includes(victim));
   got.forEach((l, i) => { if (!l.ids.includes(victim)) assert.equal(out[i + 1], [...mine[i + 1].slice(0, 12)].join(',')); });
   assert.ok(out[1].startsWith('1110,138337-111,"$30K, Pooch Punt",'));
+});
+
+test('a new build fills existing entries from the top of each contest', () => {
+  const head = ['entry_id', 'contest_id', 'contest_name'], e = (id, c) => ({ entry: { info: [id, c, 'x'], head, cells: [], ids: [] } });
+  const built = ['a', 'b', 'c'].map((id) => ({ ids: [id], slots: [{ slot: 'QB', id }], key: id })), mine = [e('1', 'A'), e('2', 'B'), e('3', 'A'), e('4', 'A'), e('5', 'B')];
+  assert.equal(mostEntries(mine), 3);
+  const r = fillEntries(mine, built);
+  assert.deepEqual(r.map((l) => [l.entry.info[0], l.ids[0]]), [['1', 'a'], ['2', 'a'], ['3', 'b'], ['4', 'c'], ['5', 'b']]);
+  assert.equal(new Set(r.map((l) => l.key)).size, 5);
+});
+
+test('season averages are told apart from projections', () => {
+  const file = [{ avg: 10, proj: 10 }, { avg: 7.5, proj: 7.5 }, { avg: 0, proj: 0 }];
+  assert.equal(onlyAverages(file), true);
+  assert.equal(onlyAverages(file.map((p) => ({ ...p, proj: p.proj + 2 }))), false);
+  assert.equal(onlyAverages([{ proj: 7.5 }]), true); // saved by an older version
+  assert.equal(onlyAverages([{ proj: 7.5, alts: {} }]), false);
 });
