@@ -64,14 +64,14 @@ export function importSalaries(text) {
       if (/CPT/.test(slot)) { type = 'showdown'; players.set(key, { ...players.get(key), cptId: g('ID') }); continue; }
       players.set(key, {
         ...players.get(key), id: g('ID'), name: g('Name'), pos: posOf(g('Position')), elig: eligOf(g('Position')), team,
-        opp: teams.find((x) => x !== team) ?? '', game: teams.length ? matchup : team, start: startOf(info), ...(/in progress|final/i.test(info) ? { live: true } : {}), salary, proj: toNum(g('AvgPointsPerGame')) ?? 0,
+        opp: teams.find((x) => x !== team) ?? '', game: teams.length ? matchup : team, start: startOf(info), ...(/in progress|final/i.test(info) ? { live: true } : {}), salary, proj: toNum(g('AvgPointsPerGame')) ?? 0, avg: toNum(g('AvgPointsPerGame')) ?? 0,
       });
     } else {
       const status = g('Injury Indicator').toUpperCase(), pos = posOf(g('Position'));
       if (/MVP/i.test(g('Roster Position'))) type = 'showdown';
       players.set(g('Id') || g('ID'), {
         id: g('Id') || g('ID'), name: g('Nickname') || `${g('First Name')} ${g('Last Name')}`.trim(), pos, elig: eligOf(g('Position')),
-        team: g('Team'), opp: g('Opponent'), game: g('Game'), start: 0, salary, proj: toNum(g('FPPG')) ?? 0, status, out: OUT.has(status),
+        team: g('Team'), opp: g('Opponent'), game: g('Game'), start: 0, salary, proj: toNum(g('FPPG')) ?? 0, avg: toNum(g('FPPG')) ?? 0, status, out: OUT.has(status),
       });
     }
   }
@@ -207,4 +207,11 @@ export function exportUpload(lineups, players, siteKey, site, type) {
     return siteKey === 'dk' ? `${p.name} (${id})` : `${id}:${p.name}`;
   };
   return [head, ...lineups.map((l) => l.slots.map(cell))].map((r) => r.map(esc).join(',')).join('\n') + '\n';
+}
+
+// Salary files only carry each player's season average. True while a slate still runs on those instead of real projections.
+export function onlyAverages(players) {
+  const known = players.filter((p) => p.avg > 0);
+  if (known.length) return known.filter((p) => p.proj === p.avg).length > known.length * 0.8;
+  return players.every((p) => !p.alts && p.own == null && p.floor == null && p.ceil == null); // slates saved before averages were kept
 }
