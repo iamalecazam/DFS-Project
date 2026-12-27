@@ -31,15 +31,19 @@ function startOf(info) { // "KC@BUF 09/13/2026 01:00PM ET"
   return m ? Date.UTC(+m[3], m[1] - 1, +m[2], (+m[4] % 12) + (m[6] === 'PM' ? 12 : 0), +m[5]) : 0;
 }
 
-// The entries file DraftKings offers under Edit Entries has your lineups on the left and the player list on the right.
-// Players whose games have started read "Name (ID) (LOCKED)".
+// The entries files (DraftKings' Edit Entries, FanDuel's CSV Edit) have your lineups on the left and the player list on the right.
+// DraftKings writes "Name (ID)", plus "(LOCKED)" once a game has started. FanDuel writes "ID:Name" or just the ID.
+const SLOT = /^(QB|RB|WR|TE|FLEX|DST|DEF|D|PG|SG|SF|PF|C|G|F|UTIL|G\/F|F\/C|PG\/SG|SF\/PF)$/i;
 function readEntries(rows) {
-  const head = rows[0];
-  if (head[0] !== 'Entry ID') return [];
-  const from = head.indexOf('Entry Fee') + 1, blank = head.findIndex((c, i) => i >= from && (!c || c === 'Instructions')), to = blank < 0 ? head.length : blank;
-  return rows.slice(1).filter((r) => /^\d+$/.test(r[0] ?? '')).map((r) => {
+  const h = rows.findIndex((r) => r.some((c) => /^entry[ _]?id$/i.test(c.trim())));
+  if (h < 0) return [];
+  const head = rows[h].map((c) => c.trim()), at = head.findIndex((c) => /^entry[ _]?id$/i.test(c)), from = head.findIndex((c, i) => i > at && SLOT.test(c));
+  if (from < 0) return [];
+  let to = from;
+  while (to < head.length && SLOT.test(head[to])) to++;
+  return rows.slice(h + 1).filter((r) => /^\d[\d-]*$/.test((r[at] ?? '').trim())).map((r) => {
     const cells = r.slice(from, to);
-    return { info: r.slice(0, from), head: head.slice(0, to), cells, ids: cells.map((c) => c.match(/\((\d+)\)/)?.[1] ?? '') };
+    return { info: r.slice(0, from), head: head.slice(0, to), cells, ids: cells.map((c) => c.match(/\((\d+)\)/)?.[1] ?? c.trim().match(/^\d+-\d+/)?.[0] ?? '') };
   }).filter((e) => e.ids.length && e.ids.every(Boolean));
 }
 
@@ -191,8 +195,8 @@ export const withIds = (lineups, ids) => lineups.filter((l) => l.ids.every((i) =
 const esc = (v) => { const s = String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 export function exportUpload(lineups, players, siteKey, site, type) {
   const by = new Map(players.map((p) => [p.id, p]));
-  if (siteKey === 'dk' && lineups.length && lineups.every((l) => l.entry)) { // edited entries go back with their entry IDs, and locked cells exactly as they came
-    const rows = lineups.map((l) => [...l.entry.info, ...l.slots.map((q, i) => (l.entry.ids?.[i] === q.id ? l.entry.cells[i] : `${by.get(q.id).name} (${q.id})`))]);
+  if (lineups.length && lineups.every((l) => l.entry)) { // edited entries go back with their entry IDs, and locked cells exactly as they came
+    const rows = lineups.map((l) => [...l.entry.info, ...l.slots.map((q, i) => (l.entry.ids?.[i] === q.id ? l.entry.cells[i] : siteKey === 'dk' ? `${by.get(q.id).name} (${q.id})` : `${q.id}:${by.get(q.id).name}`))]);
     return [lineups[0].entry.head, ...rows].map((r) => r.map(esc).join(',')).join('\n') + '\n';
   }
   const head = type === 'classic' ? site.classic.slots : [site.showdown.captain, ...Array(5).fill(site.showdown.flex)];
