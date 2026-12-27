@@ -62,7 +62,7 @@ export default function Lineups({ lineups, byId, site, download, copy, sim, remo
       <div className="cards">{list.filter(({ l }) => !pick || l.ids.includes(pick)).map(({ l, i, r }) => (
         <article key={l.key}>
           <h3><span>Lineup {i + 1}</span><small>{l.stack}</small><button type="button" className="quiet" aria-label={`Delete lineup ${i + 1}`} onClick={() => remove(l.key)}>×</button></h3>
-          {l.entry && <p className="swap">{l.entry.info[1]}</p>}
+          {l.entry && <p className="swap">{l.entry.info[(l.entry.head ?? []).findIndex((c) => /^contest[ _]?name$/i.test(c))] ?? l.entry.info[1]}</p>}
           {l.swap && <p className="swap">Out: {l.swap.out.map((id) => byId.get(id)?.name).join(', ')}<br /><b className="up">In: {l.swap.in.map((id) => byId.get(id)?.name).join(', ')}</b></p>}
           <table><tbody>{l.slots.map((q, k) => {
             const p = byId.get(q.id), cap = q.slot === 'CPT' || q.slot === 'MVP';

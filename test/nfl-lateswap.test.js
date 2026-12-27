@@ -69,3 +69,25 @@ test('an NFL DraftKings entries file loads, swaps and saves with entry IDs', asy
   assert.equal(head, 'Entry ID,Contest Name,Contest ID,Entry Fee,QB,RB,RB,WR,WR,WR,TE,FLEX,DST');
   assert.ok(one.startsWith('5000,NFL $3K,9,$3,') && !one.includes(`(${victim.id})`));
 });
+
+for (const style of ['ID:Name', 'ID']) test(`a FanDuel CSV Edit file (${style}) loads two contests, replaces an out player and saves with entry IDs`, async () => {
+  const site = SITES.fd, base = sampleSlate('fd', 'classic').map((p, i) => ({ ...p, id: `138337-${1000 + i}` })), by = new Map(base.map((p) => [p.id, p]));
+  const { lineups } = await run('fd', 'classic', { ...s, count: 8 }, derive(base, site, 'classic')), cell = (id) => (style === 'ID' ? id : `${id}:${by.get(id).name}`), pad = Array(14).fill('');
+  const list = [['Player ID + Player Name', 'Id', 'Position', 'First Name', 'Nickname', 'Last Name', 'FPPG', 'Played', 'Salary', 'Game', 'Team', 'Opponent', 'Injury Indicator', 'Injury Details'],
+    ...base.map((p) => [`${p.id}:${p.name}`, p.id, p.pos, '', p.name, '', p.proj, 9, p.salary, p.game, p.team, p.opp, '', ''])];
+  const mine = [['entry_id', 'contest_id', 'contest_name', ...site.classic.slots, '', 'Instructions'],
+    ...['111', '222'].flatMap((c) => lineups.map((l, i) => [`${c}${i}`, `138337-${c}`, c === '111' ? '"$30K, Pooch Punt"' : '$0.25 Shot', ...l.slots.map((q) => cell(q.id)), '', '']))];
+  const rows = Array.from({ length: Math.max(mine.length, list.length) }, (_, i) => [...(mine[i] ?? pad), ...(list[i] ?? [])]);
+  const f = importSlate(rows.map((r) => r.join(',')).join('\r\n'));
+  assert.deepEqual([f.sport, f.site, f.type, f.players.length, f.entries.length], ['nfl', 'fd', 'classic', base.length, 16]);
+  const got = lineupsFromEntries(f.entries, derive(f.players, site, 'classic'), site), victim = lineups[0].slots[1].id;
+  const players = derive(base.map((p) => (p.id === victim ? { ...p, out: true } : p)), site, 'classic');
+  const r = await lateSwap({ highs, site, type: 'classic', players, s, lineups: got, how: 'out', now: 0 });
+  const hit = count(got, (l) => l.ids.includes(victim));
+  assert.ok(hit >= 2); assert.deepEqual([r.changed, r.stuck], [hit, 0]);
+  const out = exportUpload(r.lineups, players, 'fd', site, 'classic').trim().split('\n');
+  assert.equal(out[0], 'entry_id,contest_id,contest_name,QB,RB,RB,WR,WR,WR,TE,FLEX,DEF');
+  assert.equal(out.length, 17); assert.ok(!out.join().includes(victim));
+  got.forEach((l, i) => { if (!l.ids.includes(victim)) assert.equal(out[i + 1], [...mine[i + 1].slice(0, 12)].join(',')); });
+  assert.ok(out[1].startsWith('1110,138337-111,"$30K, Pooch Punt",'));
+});

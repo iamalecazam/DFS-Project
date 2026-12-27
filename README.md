@@ -43,8 +43,9 @@ On DraftKings, open Edit Entries for the slate, download `DKEntries.csv`, and im
 Update projections if you can, then press **Find swaps** on the Lineups tab. Players whose games have started stay in their exact spots,
 and the rest are solved again from players who have not tipped off. A healthy player is only swapped for a gain of at least half a point.
 The download has the same columns, ready to upload. Lineups built from a DraftKings player list work too, and show each change to enter by hand.
-FanDuel and Daily Fantasy Fuel files have no start times, so tap the games that have started. FanDuel only allows late swap in contests marked for it,
-and its changes have to be entered by hand. Football swaps follow your stack settings while the quarterback's game is still open.
+On FanDuel, use the file from CSV Edit on the Upcoming page the same way. This also works before lock, to replace a player who was ruled out.
+
+FanDuel and Daily Fantasy Fuel files have no start times, so tap the games that have started. FanDuel only allows late swap in contests marked for it. Football swaps follow your stack settings while the quarterback's game is still open.
 The file format comes from published descriptions, not a real contest file.
 
 ## How it works

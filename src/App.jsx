@@ -74,6 +74,7 @@ export default function App() {
   useEffect(() => { const t = setInterval(() => setNow(easternNow()), 30000); return () => clearInterval(t); }, []);
   const canSwap = type === 'classic' && !!slate?.name;
   const live = canSwap && players.some((p) => started(p, now));
+  const entered = !!lineups.length && lineups.every((l) => l.entry); // loaded from the site's own entries file
   const gone = [...new Set(lineups.flatMap((l) => l.ids))].map((id) => byId.get(id)).filter((p) => p?.newsOut && p.out && !(live && started(p, now)));
   const hit = lineups.filter((l) => l.ids.some((id) => gone.some((p) => p.id === id))).length;
   const alerts = players.filter((p) => p.newsOut && p.out && p.proj >= 5).length;
@@ -96,7 +97,7 @@ export default function App() {
   const lateSwap = (how) => start('Finding swaps', 'swap', { s, lineups, how, now: easternNow() }, (r) => {
     setBuild({ lineups: r.lineups, before: lineups });
     const stuck = r.stuck ? ` ${r.stuck} could not be fixed under ${site.name}'s rules, so they were left alone.` : '';
-    setMsg({ text: `${r.changed ? `Changed ${r.changed} of ${lineups.length} lineups. Enter the changes on ${site.name} before those games start.` : 'No swaps needed.'}${stuck}`, bad: !!r.stuck });
+    setMsg({ text: `${r.changed ? `Changed ${r.changed} of ${lineups.length} lineups. ${entered ? `Now press Download upload file and upload it under ${siteKey === 'dk' ? 'Edit Entries on DraftKings' : 'CSV Edit on FanDuel'} before those games start.` : `Enter the changes on ${site.name} before those games start.`}` : 'No swaps needed.'}${stuck}`, bad: !!r.stuck });
     setTab('lineups');
   });
   const simulate = (contest, size) => start('Simulating', 'simulate', { lineups, contest, size }, (sim) => setBuild({ lineups, sim }));
@@ -196,7 +197,7 @@ export default function App() {
 
       <dialog ref={dlg} aria-labelledby="slate-h">
         <h2 id="slate-h">Import a slate</h2>
-        <p>Use an NFL or NBA projections file from <a href={`https://www.dailyfantasyfuel.com/${sport}/projections/`}>Daily Fantasy Fuel</a>, or the player list from a DraftKings or FanDuel contest page. For DraftKings late swap, use the entries file from its Edit Entries page.</p>
+        <p>Use an NFL or NBA projections file from <a href={`https://www.dailyfantasyfuel.com/${sport}/projections/`}>Daily Fantasy Fuel</a>, or the player list from a DraftKings or FanDuel contest page. To change lineups you already entered, use the file from Edit Entries on DraftKings or CSV Edit on FanDuel.</p>
         <button type="button" className="build" onClick={() => file.current.click()}>Choose a CSV file</button>
         <input ref={file} id="salary-file" type="file" accept=".csv,.txt,text/csv,text/plain" hidden onChange={async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) take(await f.text(), f.name); }} />
         <label htmlFor="slate-text">Or paste the rows here</label>
@@ -223,7 +224,7 @@ export default function App() {
             {TABS.map(([k, label]) => <button key={k} role="tab" type="button" aria-selected={tab === k} onClick={() => setTab(k)}>{label}{k === 'lineups' && lineups.length ? ` (${lineups.length})` : k === 'news' && alerts ? ` (${alerts})` : ''}</button>)}
           </nav>
           {msg && <p className={msg.bad ? 'msg bad' : 'msg'} role={msg.bad ? 'alert' : 'status'}>{msg.text}<button type="button" aria-label="Dismiss" onClick={() => setMsg(null)}>×</button></p>}
-          {hit > 0 && <p className="msg bad" role="alert">{hit} of your {lineups.length} lineups use {gone.map((p) => p.name).join(', ')}, now out.{live ? <button type="button" onClick={() => lateSwap('out')}>Late swap</button> : <button type="button" onClick={optimize}>Rebuild</button>}</p>}
+          {hit > 0 && <p className="msg bad" role="alert">{hit} of your {lineups.length} lineups use {gone.map((p) => p.name).join(', ')}, now out.{live || entered ? <button type="button" onClick={() => lateSwap('out')}>{live ? 'Late swap' : 'Replace them'}</button> : <button type="button" onClick={optimize}>Rebuild</button>}</p>}
           {tab === 'news' && <News key={`${slateKey}-${!!slate?.name}`} {...{ sport, news: news.data, state: news.state, players, real: !!slate?.name, patchPlayer }} />}
           {tab === 'players' && <Pool key={slateKey} {...{ sport, players, mode, type, patchPlayer, setPlayers }} />}
           {!['players', 'news', 'optimals'].includes(tab) && !lineups.length && <p className="empty">No {mode === 'cash' ? 'cash' : 'GPP'} lineups yet. Press Build and they will show up here.</p>}
