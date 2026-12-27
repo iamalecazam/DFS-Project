@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { SITES, PRESETS } from '../src/engine/rules.js';
 import { readFileSync } from 'node:fs';
 import loadHighs from 'highs';
-import { importSalaries, importProjections, importSlate, carryOver, withIds, exportUpload } from '../src/engine/csv.js';
+import { importSalaries, importProjections, importSlate, carryOver, sameSlate, withIds, exportUpload } from '../src/engine/csv.js';
 import { derive } from '../src/engine/stats.js';
 import { optimize } from '../src/engine/optimizer.js';
 
@@ -81,4 +81,16 @@ test("FanDuel's upload template supplies IDs for lineups that are already built"
   const c = carryOver(dff, r.players), l = { ids: dff.map((p) => p.id), slots: dff.map((p) => ({ slot: p.pos, id: p.id })) };
   assert.equal(exportUpload(withIds([l], c.ids), c.players, 'fd', SITES.fd, 'classic').split('\n')[1], '123-1:A Bee,123-2:New York Jets');
   assert.equal(withIds([{ ...l, ids: ['gone'] }], c.ids).length, 0);
+});
+
+test('loading the same slate again keeps projections and edits, and takes the newer injury list', () => {
+  const file = (ids, st = {}) => ['Id,Position,First Name,Nickname,Last Name,FPPG,Played,Salary,Game,Team,Opponent,Injury Indicator', ...['Ann', 'Bob', 'Cal', 'Dee', 'Eve'].map((n, i) => `${ids}-${i},${i ? 'WR' : 'QB'},${n},${n} Lee,Lee,${10 + i},9,${5000 + i * 100},${i % 2 ? 'KC@BUF' : 'SF@DAL'},${i % 2 ? 'KC' : 'SF'},${i % 2 ? 'BUF' : 'DAL'},${st[n] ?? ''}`)].join('\n');
+  const load = (...a) => importSlate(file(...a)).players;
+  const old = load('1', { Bob: 'O', Cal: 'O' }).map((p) => ({ ...p, proj: p.proj + 5, own: 12, ...(p.name === 'Cal Lee' ? { out: false } : p.name === 'Dee Lee' ? { out: true } : p.name === 'Eve Lee' ? { news: 'O', newsOut: true, status: 'O', out: true } : {}) }));
+  const next = load('1', { Ann: 'Q', Cal: 'O' });
+  assert.equal(sameSlate(old, next), true);
+  assert.equal(sameSlate(old, load('2')), false); // next week's file has new IDs
+  const { players } = carryOver(old, next, true);
+  assert.deepEqual(players.map((p) => [p.proj, p.own]), old.map((p) => [p.proj, 12]));
+  assert.deepEqual(players.map((p) => [p.status, p.out]), [['Q', false], ['', false], ['O', false], ['', true], ['O', true]]); // new tag, cleared, put back by hand, excluded by hand, out by news
 });

@@ -173,7 +173,14 @@ export function importSlate(text) {
 }
 const hasMatchup = (p) => /[@-]/.test(p.game);
 // Keep projections and edits when the site's own salary file (with IDs) replaces a slate without them.
-export function carryOver(from, to) {
+// `again` means the same slate's file was loaded a second time. Its injury list is then the newest word, except where the news monitor or the user stepped in.
+export const sameSlate = (from, to) => { const had = new Set(from.map((p) => p.id)); return to.filter((p) => had.has(p.id)).length >= to.length * 0.8; };
+const health = (o, p, again) => {
+  if (!again || o.news != null) return { status: o.status || p.status, out: o.out || p.out };
+  const was = OUT.has(o.status), is = OUT.has(p.status);
+  return { status: p.status, out: was && is ? o.out : is || (!was && o.out) };
+};
+export function carryOver(from, to, again = false) {
   const find = matcher(from), ids = new Map(); let n = 0;
   const players = to.map((p) => {
     const o = find({ ...p, id: null, team: teamKey(p.team) });
@@ -182,7 +189,7 @@ export function carryOver(from, to) {
     if (o.salary === p.salary) ids.set(o.id, p.id);
     const { proj, floor, ceil, own, alts, total, implied, lock, minExp, maxExp, news, newsOut, boost } = o;
     const game = !hasMatchup(p) && o.game ? { game: o.game, opp: o.opp, start: o.start } : {}; // DraftKings drops the matchup once a game starts
-    return { ...p, ...game, proj, floor, ceil, own, alts, total, implied, lock, minExp, maxExp, news, newsOut, boost, status: o.status || p.status, out: o.out || p.out };
+    return { ...p, ...game, proj, floor, ceil, own, alts, total, implied, lock, minExp, maxExp, news, newsOut, boost, ...health(o, p, again) };
   });
   return { players, matched: n, ids };
 }
