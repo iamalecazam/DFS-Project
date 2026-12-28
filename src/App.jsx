@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { SPORTS, siteOf, presetsFor } from './engine/rules.js';
 import { derive } from './engine/stats.js';
 import { sampleSlate } from './engine/sample.js';
-import { nameKey, teamKey, importSlate, importProjections, onlyAverages, carryOver, withIds, exportUpload } from './engine/csv.js';
+import { nameKey, teamKey, importSlate, importProjections, onlyAverages, sameSlate, carryOver, withIds, exportUpload } from './engine/csv.js';
 import { easternNow, started, lineupsFromEntries, mostEntries, fillEntries } from './engine/lateswap.js';
 import { bookmark } from './bookmarklet.js';
 import { applyNews, isFresh } from './engine/news.js';
@@ -137,18 +137,20 @@ export default function App() {
       if (r.noIds) info += `${r.guessed ? 'The site was worked out from the salaries. ' : ''}You can build now and enter lineups by hand. To upload them instead, also import the ${siteName} salary file. Your projections will carry over.${r.sport === 'nba' && !r.players.some((p) => p.elig.length > 1) ? ' Players only have one position each here. If you use the iPhone bookmark, replace its code with the new one from the import window to bring in second positions.' : ''}`;
       else {
         const entries = r.type === 'classic' ? r.entries ?? [] : [];
-        const c = old?.noIds || (entries.length && old?.name) ? carryOver(old.players, r.players) : null;
+        const again = !!old?.name && !old.noIds && sameSlate(old.players, r.players), plain = again && onlyAverages(old.players);
+        const c = old?.noIds || again || (entries.length && old?.name) ? carryOver(old.players, r.players, again) : null;
         if (c && c.matched >= r.players.length / 3) {
           r.players = c.players;
           kept = Object.fromEntries(Object.entries(st.builds).filter(([k]) => k.startsWith(key)).map(([k, b]) => [k, { lineups: withIds(b.lineups, c.ids) }]).filter(([, b]) => b.lineups.length));
           const n = Object.values(kept).reduce((a, b) => a + b.lineups.length, 0);
-          info += `Projections carried over for ${c.matched} of them. ${n ? `Your ${n} lineups now have upload IDs, so download them again.` : 'Build your lineups again to get an upload file.'}`;
+          if (again) info += plain ? "Projections are still each player's season average, so add your own before you enter a contest." : `This is the slate you already had, so your projections${n ? ` and ${n} lineups` : ''} were kept.`;
+          else info += `Projections carried over for ${c.matched} of them. ${n ? `Your ${n} lineups now have upload IDs, so download them again.` : 'Build your lineups again to get an upload file.'}`;
         }
         else info += "Projections start as each player's season average, so add your own before you enter a contest.";
         if (entries.length) {
           const mine = lineupsFromEntries(entries, derive(r.players, siteOf(r.sport, r.site), r.type), siteOf(r.sport, r.site));
           kept = { ...kept, [`${key}-${mode}`]: { lineups: mine } };
-          info = `Loaded ${mine.length} of your ${entries.length} entered lineups. ${c ? 'Your projections carried over.' : "Projections are only season averages, so import projections before you swap."}`;
+          info = `Loaded ${mine.length} of your ${entries.length} entered lineups. ${c && !plain ? 'Your projections carried over.' : "Projections are only season averages, so import projections before you swap."}`;
         }
       }
       set((o) => ({
