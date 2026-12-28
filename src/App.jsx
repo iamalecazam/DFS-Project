@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { SPORTS, siteOf, presetsFor } from './engine/rules.js';
 import { derive } from './engine/stats.js';
 import { sampleSlate } from './engine/sample.js';
-import { nameKey, teamKey, importSlate, importProjections, onlyAverages, sameSlate, carryOver, withIds, exportUpload } from './engine/csv.js';
+import { nameKey, teamKey, importSlate, importProjections, onlyAverages, coversGame, sameSlate, carryOver, withIds, exportUpload } from './engine/csv.js';
 import { easternNow, started, lineupsFromEntries, mostEntries, fillEntries } from './engine/lateswap.js';
 import { bookmark } from './bookmarklet.js';
 import { applyNews, isFresh } from './engine/news.js';
@@ -119,6 +119,13 @@ export default function App() {
   const loadSlate = (text, label) => {
     try {
       const r = importSlate(text), key = `${prefix(r.sport)}${r.site}-${r.type}`, siteName = siteOf(r.sport, r.site).name, old = st.slates[key];
+      if (r.noIds && r.type === 'classic' && type === 'showdown' && slate?.name && r.sport === sport && r.site === siteKey && coversGame(r.players, slate.players)) {
+        const m = importProjections(text, slate.players), few = m.matched < slate.players.length / 3;
+        const rest = m.players.filter((p) => p.avg > 0 && p.proj === p.avg && !p.out).sort((a, b) => b.proj - a.proj);
+        setPlayers(() => m.players); setTab('players');
+        setMsg({ text: `Updated projections for ${m.matched} players in this single game. Other games on that page were left out.${few ? ' That is a short list, so check that you are logged in to Daily Fantasy Fuel.' : ''}${rest.length ? ` Still on a season average: ${rest.slice(0, 4).map((p) => p.name).join(', ')}${rest.length > 4 ? ` and ${rest.length - 4} more` : ''}.` : ''}`, bad: few });
+        return true;
+      }
       let kept = {}, info = `Loaded ${r.players.length} ${SPORTS[r.sport].name} players for ${siteName}. `;
       if (r.noIds && old?.name) { // projections for a slate that is already loaded
         const m = importProjections(text, old.players);

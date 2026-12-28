@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { SITES, PRESETS } from '../src/engine/rules.js';
 import { readFileSync } from 'node:fs';
 import loadHighs from 'highs';
-import { importSalaries, importProjections, importSlate, carryOver, sameSlate, withIds, exportUpload } from '../src/engine/csv.js';
+import { importSalaries, importProjections, importSlate, carryOver, coversGame, sameSlate, withIds, exportUpload } from '../src/engine/csv.js';
 import { derive } from '../src/engine/stats.js';
 import { optimize } from '../src/engine/optimizer.js';
 
@@ -93,4 +93,11 @@ test('loading the same slate again keeps projections and edits, and takes the ne
   const { players } = carryOver(old, next, true);
   assert.deepEqual(players.map((p) => [p.proj, p.own]), old.map((p) => [p.proj, 12]));
   assert.deepEqual(players.map((p) => [p.status, p.out]), [['Q', false], ['', false], ['O', false], ['', true], ['O', true]]); // new tag, cleared, put back by hand, excluded by hand, out by news
+});
+
+test('a projections page is matched to the single game that is open', () => {
+  const page = [{ team: 'DET', opp: 'NYG' }, { team: 'NYG', opp: 'DET' }, { team: 'CIN', opp: 'BAL' }], game = (a, b) => [{ team: a }, { team: b }, { team: a }];
+  assert.equal(coversGame(page, game('NYG', 'DET')), true);
+  assert.equal(coversGame(page, game('NYG', 'CIN')), false); // both teams are listed, but not against each other
+  assert.equal(coversGame(page, game('JAC', 'DAL')), false);
 });

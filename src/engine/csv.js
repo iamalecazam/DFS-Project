@@ -216,6 +216,12 @@ export function exportUpload(lineups, players, siteKey, site, type) {
   return [head, ...lineups.map((l) => l.slots.map(cell))].map((r) => r.map(esc).join(',')).join('\n') + '\n';
 }
 
+// A projections page often covers several games. True when one of them is the single game that is open.
+export const coversGame = (page, slate) => {
+  const teams = [...new Set(slate.map((p) => teamKey(p.team)))];
+  return teams.length === 2 && page.some((p) => teamKey(p.team) === teams[0] && teamKey(p.opp) === teams[1]);
+};
+
 // Salary files only carry each player's season average. True while a slate still runs on those instead of real projections.
 export function onlyAverages(players) {
   const known = players.filter((p) => p.avg > 0);
