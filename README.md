@@ -18,7 +18,7 @@ npm run build    # writes dist/index.html, one self-contained file you can open 
 2. Download the player list from your contest page on DraftKings (`DKSalaries.csv`) or FanDuel and import it the same way. It adds the IDs that uploads need, and your projections carry over. Either order works. On an iPhone, where Daily Fantasy Fuel's CSV button does not work, use the bookmark described in the import window and paste the rows. Any other CSV with `Name` and `Proj` columns goes through **Import projections**.
 3. Pick **Cash** or **GPP** and a preset, adjust the rules, and build.
 4. Check **Optimal rate** for players who are in the best lineup more often than they are owned.
-5. Run the **Contest sim**, keep the best lineups, and download the upload file.
+5. Run the **Contest sim**, keep the best lineups, and download the upload file. Its name starts with `new-` for new entries, or `edit-` when it replaces lineups you already entered.
 
 The slate shown before you import anything is invented.
 

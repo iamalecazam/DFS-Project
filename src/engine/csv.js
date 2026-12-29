@@ -200,9 +200,12 @@ export const withIds = (lineups, ids) => lineups.filter((l) => l.ids.every((i) =
 });
 
 const esc = (v) => { const s = String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+const allEntered = (lineups) => lineups.length > 0 && lineups.every((l) => l.entry);
+// The word comes first because phones cut long file names short.
+export const uploadName = (lineups, base, namesOnly) => `${namesOnly ? '' : allEntered(lineups) ? 'edit-' : 'new-'}${base}-lineups${namesOnly ? '-names-only' : ''}.csv`;
 export function exportUpload(lineups, players, siteKey, site, type) {
   const by = new Map(players.map((p) => [p.id, p]));
-  if (lineups.length && lineups.every((l) => l.entry)) { // edited entries go back with their entry IDs, and locked cells exactly as they came
+  if (allEntered(lineups)) { // edited entries go back with their entry IDs, and locked cells exactly as they came
     const rows = lineups.map((l) => [...l.entry.info, ...l.slots.map((q, i) => (l.entry.ids?.[i] === q.id ? l.entry.cells[i] : siteKey === 'dk' ? `${by.get(q.id).name} (${q.id})` : `${q.id}:${by.get(q.id).name}`))]);
     return [lineups[0].entry.head, ...rows].map((r) => r.map(esc).join(',')).join('\n') + '\n';
   }

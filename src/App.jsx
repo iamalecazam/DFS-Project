@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { SPORTS, siteOf, presetsFor } from './engine/rules.js';
 import { derive } from './engine/stats.js';
 import { sampleSlate } from './engine/sample.js';
-import { nameKey, teamKey, importSlate, importProjections, onlyAverages, coversGame, sameSlate, carryOver, withIds, exportUpload } from './engine/csv.js';
+import { nameKey, teamKey, importSlate, importProjections, onlyAverages, coversGame, sameSlate, carryOver, withIds, uploadName, exportUpload } from './engine/csv.js';
 import { easternNow, started, lineupsFromEntries, mostEntries, fillEntries } from './engine/lateswap.js';
 import { bookmark } from './bookmarklet.js';
 import { applyNews, isFresh } from './engine/news.js';
@@ -176,7 +176,7 @@ export default function App() {
     return { slates, builds: without(o.builds, slateKey), optimals: without(o.optimals, slateKey) };
   });
   const csv = () => exportUpload(lineups, players, siteKey, site, type);
-  const download = async () => { try { await saveFile(`${prefix(sport)}${siteKey}-${mode}-lineups${!slate?.name || slate.noIds ? '-names-only' : ''}.csv`, csv()); } catch (e) { setMsg({ text: e?.message || 'The file was not saved. Use Copy instead.', bad: true }); } };
+  const download = async () => { try { await saveFile(uploadName(lineups, `${prefix(sport)}${siteKey}-${mode}`, !slate?.name || slate.noIds), csv()); } catch (e) { setMsg({ text: e?.message || 'The file was not saved. Use Copy instead.', bad: true }); } };
   const copy = async () => { try { await navigator.clipboard.writeText(csv()); setMsg({ text: 'Lineups copied as CSV.' }); } catch { setMsg({ text: 'The browser blocked copying. Use Download instead.', bad: true }); } };
 
   return (
