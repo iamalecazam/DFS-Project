@@ -14,7 +14,7 @@ const build = async (sport, k, edit = (p) => p, extra = {}) => {
 };
 
 for (const k of ['dk', 'fd']) {
-  test(`${k} NFL Baker style stacks, stays near the top projection and mixes in low-owned players`, async () => {
+  test(`${k} NFL Sharp mode stacks, stays near the top projection and mixes in low-owned players`, async () => {
     const { lineups, by, notes, players } = await build('nfl', k);
     assert.equal(lineups.length, 10); assert.deepEqual(notes, []);
     const top = await optimize({ highs, site: siteOf('nfl', k), type: 'classic', players, s: { ...presetsFor('gpp', 'classic').mid, count: 1, ceilW: 0, fade: 0, variance: 0, stack: 0, bring: 0, oneRbPerTeam: false, maxVsDst: 8 } });
@@ -27,7 +27,7 @@ for (const k of ['dk', 'fd']) {
     }
     assert.ok(Math.max(...Object.values(qbs)) <= 2);
   });
-  test(`${k} NBA Baker style keeps later games open and grades against the field`, async () => {
+  test(`${k} NBA Sharp mode keeps later games open and grades against the field`, async () => {
     const games = [...new Set(sampleSlate(k, 'classic', 'nba').map((p) => p.game))], tip = Date.UTC(2026, 11, 28, 19);
     const edit = (p) => (k === 'dk' ? { ...p, start: tip + (games.indexOf(p.game) >= games.length / 2 ? 9e6 : 0) } : { ...p, start: 0, late: games.indexOf(p.game) >= games.length / 2 });
     const { lineups, by, notes, players } = await build('nba', k, edit), late = lateIds(players);
@@ -43,7 +43,7 @@ test('questionable players go in half the lineups at most, and missing game time
   const r = await build('nba', 'fd', (p) => ({ ...p, start: 0, ...(p.id === star ? { status: 'Q' } : {}) }), { maxExp: 100, variance: 0 });
   assert.ok(r.lineups.filter((l) => l.ids.includes(star)).length <= 5); assert.match(r.notes.join(), /no game times/);
 });
-test('Baker rules that cannot be met are dropped and reported', async () => {
+test('Sharp mode rules that cannot be met are dropped and reported', async () => {
   const r = await build('nfl', 'fd', (p) => ({ ...p, own: 50 }), { count: 2 });
-  assert.equal(r.lineups.length, 2); assert.match(r.notes.join(), /2 of 2 lineups could not meet every Baker rule/);
+  assert.equal(r.lineups.length, 2); assert.match(r.notes.join(), /2 of 2 lineups could not meet every Sharp mode rule/);
 });

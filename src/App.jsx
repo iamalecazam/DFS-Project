@@ -196,7 +196,7 @@ export default function App() {
         <Seg label="Slate" value={type} onChange={(v) => set({ type: v })} options={[['classic', 'Main slate'], ['showdown', siteKey === 'dk' ? 'Showdown' : 'Single game']]} />
         <Seg label="Contest type" value={mode} onChange={(v) => set({ mode: v })} options={[['cash', 'Cash'], ['gpp', 'GPP']]} />
         <Seg label="Presets" value={s.label} onChange={(v) => usePreset(v)} options={Object.values(presets).map((p) => [p.label, p.label])} />
-        {mode === 'gpp' && type === 'classic' && <div className="seg"><button type="button" aria-pressed={!!s.baker} onClick={() => setS({ baker: !s.baker })}>Baker style</button></div>}
+        {mode === 'gpp' && type === 'classic' && <div className="seg"><button type="button" aria-pressed={!!s.baker} onClick={() => setS({ baker: !s.baker })}>Sharp mode</button></div>}
         <div className="go">
           {job ? (
             <><progress max={job.total || 1} value={job.total ? job.done : undefined} aria-label={job.name} />

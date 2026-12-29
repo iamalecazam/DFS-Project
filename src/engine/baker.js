@@ -1,4 +1,4 @@
-// "Baker style": tournament rules Alex Baker has described in public, for main slates.
+// "Sharp mode": tournament rules Alex Baker has described in public, for main slates.
 // Numbers come from Stokastic's write-ups of High Stakes episode 1 (youtu.be/BkhUlIhoHWg), "NFL DFS Strategy: A Quick-Start
 // Guide From Awesemo", "How I Won the NFL DFS Millionaire Maker" and the NBA Office Hours article. Links are in the README.
 import { buildField } from './contest.js';

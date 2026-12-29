@@ -37,7 +37,7 @@ Players can fill any position they are eligible for, and the latest tip-offs go 
 introduced for 2026-27 (PG, SG, SF, PF, C, G/F, F/C, UTIL, UTIL). Check your first FanDuel upload: its column names come from
 published descriptions, not a real template. There are no stacking rules for NBA.
 
-### Baker style (GPP main slates)
+### Sharp mode (GPP main slates)
 
 A switch that adds tournament rules Alex Baker (Awesemo) has shared publicly. It is not made or endorsed by Baker.
 
@@ -71,7 +71,7 @@ The file format comes from published descriptions, not a real contest file.
 - `src/engine/contest.js`: field generator, payouts and contest simulator.
 - `src/engine/audit.js`: rechecks every lineup against the rules without using the solver.
 - `src/engine/lateswap.js`: works out what has started and re-solves the open spots.
-- `src/engine/baker.js`: Baker style rules and grades.
+- `src/engine/baker.js`: Sharp mode rules and grades.
 - `src/engine/csv.js`: imports and upload files.
 
 ## Known limits
