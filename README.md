@@ -18,7 +18,7 @@ npm run build    # writes dist/index.html, one self-contained file you can open 
 2. Download the player list from your contest page on DraftKings (`DKSalaries.csv`) or FanDuel and import it the same way. It adds the IDs that uploads need, and your projections carry over. Either order works. On an iPhone, where Daily Fantasy Fuel's CSV button does not work, use the bookmark described in the import window and paste the rows. Any other CSV with `Name` and `Proj` columns goes through **Import projections**.
 3. Pick **Cash** or **GPP** and a preset, adjust the rules, and build.
 4. Check **Optimal rate** for players who are in the best lineup more often than they are owned.
-5. Run the **Contest sim**, keep the best lineups, and download the upload file.
+5. Run the **Contest sim**, keep the best lineups, and download the upload file. Its name starts with `new-` for new entries, or `edit-` when it replaces lineups you already entered.
 
 The slate shown before you import anything is invented.
 
@@ -45,6 +45,9 @@ and the rest are solved again from players who have not tipped off. A healthy pl
 The download has the same columns, ready to upload. Lineups built from a DraftKings player list work too, and show each change to enter by hand.
 On FanDuel, use the file from CSV Edit on the Upcoming page the same way. This also works before lock, to replace a player who was ruled out.
 Before the first game starts, **Rebuild all entries** fills those same entries with a new build, and each contest gets it from the top.
+
+Single games have no late swap, because every player locks at once. **Rebuild all entries** works there too: import the entries file before kickoff,
+and anyone now listed as out is left out of the new build.
 
 FanDuel and Daily Fantasy Fuel files have no start times, so tap the games that have started. FanDuel only allows late swap in contests marked for it. Football swaps follow your stack settings while the quarterback's game is still open.
 The file format comes from published descriptions, not a real contest file.

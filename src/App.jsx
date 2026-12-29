@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { SPORTS, siteOf, presetsFor } from './engine/rules.js';
 import { derive } from './engine/stats.js';
 import { sampleSlate } from './engine/sample.js';
-import { nameKey, teamKey, importSlate, importProjections, onlyAverages, sameSlate, carryOver, withIds, exportUpload } from './engine/csv.js';
+import { nameKey, teamKey, importSlate, importProjections, onlyAverages, coversGame, sameSlate, carryOver, withIds, uploadName, exportUpload } from './engine/csv.js';
 import { easternNow, started, lineupsFromEntries, mostEntries, fillEntries } from './engine/lateswap.js';
 import { bookmark } from './bookmarklet.js';
 import { applyNews, isFresh } from './engine/news.js';
@@ -73,7 +73,7 @@ export default function App() {
   const [now, setNow] = useState(easternNow);
   useEffect(() => { const t = setInterval(() => setNow(easternNow()), 30000); return () => clearInterval(t); }, []);
   const canSwap = type === 'classic' && !!slate?.name;
-  const live = canSwap && players.some((p) => started(p, now));
+  const live = !!slate?.name && players.some((p) => started(p, now));
   const entered = !!lineups.length && lineups.every((l) => l.entry); // loaded from the site's own entries file
   const gone = [...new Set(lineups.flatMap((l) => l.ids))].map((id) => byId.get(id)).filter((p) => p?.newsOut && p.out && !(live && started(p, now)));
   const hit = lineups.filter((l) => l.ids.some((id) => gone.some((p) => p.id === id))).length;
@@ -90,11 +90,11 @@ export default function App() {
     setJob(null);
   };
   const averages = !!slate?.name && !slate.noIds && onlyAverages(slate.players);
-  const optimize = () => (entered && live ? setMsg({ text: 'Games have started, so your entered lineups cannot be rebuilt from scratch. Use Late swap below instead.', bad: true }) : start('Building lineups', 'optimize', { s: entered ? { ...s, count: mostEntries(lineups) } : s }, (r) => {
+  const optimize = () => (entered && live ? setMsg({ text: canSwap ? 'Games have started, so your entered lineups cannot be rebuilt from scratch. Use Late swap below instead.' : 'The game has started, so these entries are locked.', bad: true }) : start('Building lineups', 'optimize', { s: entered ? { ...s, count: mostEntries(lineups) } : s }, (r) => {
     if (entered && r.lineups.length) {
       setBuild({ lineups: fillEntries(lineups, r.lineups), before: lineups });
       const short = mostEntries(lineups) - r.lineups.length;
-      setMsg({ text: `Rebuilt your ${lineups.length} entered lineups. Now press Download upload file and upload it under ${siteKey === 'dk' ? 'Edit Entries on DraftKings' : 'CSV Edit on FanDuel'} before the first game starts.${short > 0 ? ` Your settings only allowed ${r.lineups.length} different lineups, so some repeat within a contest.` : ''}`, bad: short > 0 });
+      setMsg({ text: `Rebuilt your ${lineups.length} entered lineups. Now press Download upload file and upload it under ${siteKey === 'dk' ? 'Edit Entries on DraftKings' : 'CSV Edit on FanDuel'} before the ${canSwap ? 'first ' : ''}game starts.${short > 0 ? ` Your settings only allowed ${r.lineups.length} different lineups, so some repeat within a contest.` : ''}`, bad: short > 0 });
     } else {
       setBuild({ lineups: r.lineups });
       if (r.notes.length) setMsg({ text: r.notes.join(' '), bad: !r.lineups.length });
@@ -119,6 +119,13 @@ export default function App() {
   const loadSlate = (text, label) => {
     try {
       const r = importSlate(text), key = `${prefix(r.sport)}${r.site}-${r.type}`, siteName = siteOf(r.sport, r.site).name, old = st.slates[key];
+      if (r.noIds && r.type === 'classic' && type === 'showdown' && slate?.name && r.sport === sport && r.site === siteKey && coversGame(r.players, slate.players)) {
+        const m = importProjections(text, slate.players), few = m.matched < slate.players.length / 3;
+        const rest = m.players.filter((p) => p.avg > 0 && p.proj === p.avg && !p.out).sort((a, b) => b.proj - a.proj);
+        setPlayers(() => m.players); setTab('players');
+        setMsg({ text: `Updated projections for ${m.matched} players in this single game. Other games on that page were left out.${few ? ' That is a short list, so check that you are logged in to Daily Fantasy Fuel.' : ''}${rest.length ? ` Still on a season average: ${rest.slice(0, 4).map((p) => p.name).join(', ')}${rest.length > 4 ? ` and ${rest.length - 4} more` : ''}.` : ''}`, bad: few });
+        return true;
+      }
       let kept = {}, info = `Loaded ${r.players.length} ${SPORTS[r.sport].name} players for ${siteName}. `;
       if (r.noIds && old?.name) { // projections for a slate that is already loaded
         const m = importProjections(text, old.players);
@@ -136,7 +143,7 @@ export default function App() {
       }
       if (r.noIds) info += `${r.guessed ? 'The site was worked out from the salaries. ' : ''}You can build now and enter lineups by hand. To upload them instead, also import the ${siteName} salary file. Your projections will carry over.${r.sport === 'nba' && !r.players.some((p) => p.elig.length > 1) ? ' Players only have one position each here. If you use the iPhone bookmark, replace its code with the new one from the import window to bring in second positions.' : ''}`;
       else {
-        const entries = r.type === 'classic' ? r.entries ?? [] : [];
+        const entries = r.entries ?? [];
         const again = !!old?.name && !old.noIds && sameSlate(old.players, r.players), plain = again && onlyAverages(old.players);
         const c = old?.noIds || again || (entries.length && old?.name) ? carryOver(old.players, r.players, again) : null;
         if (c && c.matched >= r.players.length / 3) {
@@ -148,9 +155,9 @@ export default function App() {
         }
         else info += "Projections start as each player's season average, so add your own before you enter a contest.";
         if (entries.length) {
-          const mine = lineupsFromEntries(entries, derive(r.players, siteOf(r.sport, r.site), r.type), siteOf(r.sport, r.site));
+          const mine = lineupsFromEntries(entries, derive(r.players, siteOf(r.sport, r.site), r.type), siteOf(r.sport, r.site), r.type);
           kept = { ...kept, [`${key}-${mode}`]: { lineups: mine } };
-          info = `Loaded ${mine.length} of your ${entries.length} entered lineups. ${c && !plain ? 'Your projections carried over.' : "Projections are only season averages, so import projections before you swap."}`;
+          info = `Loaded ${mine.length} of your ${entries.length} entered lineups. ${c && !plain ? 'Your projections carried over.' : `Projections are only season averages, so import projections before you ${r.type === 'classic' ? 'swap' : 'rebuild'}.`}`;
         }
       }
       set((o) => ({
@@ -169,7 +176,7 @@ export default function App() {
     return { slates, builds: without(o.builds, slateKey), optimals: without(o.optimals, slateKey) };
   });
   const csv = () => exportUpload(lineups, players, siteKey, site, type);
-  const download = async () => { try { await saveFile(`${prefix(sport)}${siteKey}-${mode}-lineups${!slate?.name || slate.noIds ? '-names-only' : ''}.csv`, csv()); } catch (e) { setMsg({ text: e?.message || 'The file was not saved. Use Copy instead.', bad: true }); } };
+  const download = async () => { try { await saveFile(uploadName(lineups, `${prefix(sport)}${siteKey}-${mode}`, !slate?.name || slate.noIds), csv()); } catch (e) { setMsg({ text: e?.message || 'The file was not saved. Use Copy instead.', bad: true }); } };
   const copy = async () => { try { await navigator.clipboard.writeText(csv()); setMsg({ text: 'Lineups copied as CSV.' }); } catch { setMsg({ text: 'The browser blocked copying. Use Download instead.', bad: true }); } };
 
   return (
@@ -238,7 +245,7 @@ export default function App() {
           </nav>
           {msg && <p className={msg.bad ? 'msg bad' : 'msg'} role={msg.bad ? 'alert' : 'status'}>{msg.text}<button type="button" aria-label="Dismiss" onClick={() => setMsg(null)}>×</button></p>}
           {averages && <p className="msg avgs"><span><b>These are season averages, not projections for today.</b> Players with a new role are rated far too low. Import today&apos;s projections before you build.</span><button type="button" onClick={() => { setBad(''); dlg.current.showModal(); }}>Import</button></p>}
-          {hit > 0 && <p className="msg bad" role="alert">{hit} of your {lineups.length} lineups use {gone.map((p) => p.name).join(', ')}, now out.{live || entered ? <button type="button" onClick={() => lateSwap('out')}>{live ? 'Late swap' : 'Replace them'}</button> : <button type="button" onClick={optimize}>Rebuild</button>}</p>}
+          {hit > 0 && <p className="msg bad" role="alert">{hit} of your {lineups.length} lineups use {gone.map((p) => p.name).join(', ')}, now out.{!canSwap && live ? null : canSwap && (live || entered) ? <button type="button" onClick={() => lateSwap('out')}>{live ? 'Late swap' : 'Replace them'}</button> : <button type="button" onClick={optimize}>Rebuild</button>}</p>}
           {tab === 'lineups' && !job && (entered ? <p className="msg part"><span>These are your {lineups.length} entered lineups.</span><button type="button" onClick={park}>Build new ones instead</button></p>
             : !!parked.length && <p className="msg part"><span>Your {parked.length} entered lineups are set aside. Injury alerts here do not cover them.</span><button type="button" onClick={unpark}>Go back to them</button></p>)}
           {tab === 'news' && <News key={`${slateKey}-${!!slate?.name}`} {...{ sport, news: news.data, state: news.state, players, real: !!slate?.name, patchPlayer }} />}

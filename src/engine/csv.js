@@ -33,7 +33,7 @@ function startOf(info) { // "KC@BUF 09/13/2026 01:00PM ET"
 
 // The entries files (DraftKings' Edit Entries, FanDuel's CSV Edit) have your lineups on the left and the player list on the right.
 // DraftKings writes "Name (ID)", plus "(LOCKED)" once a game has started. FanDuel writes "ID:Name" or just the ID.
-const SLOT = /^(QB|RB|WR|TE|FLEX|DST|DEF|D|PG|SG|SF|PF|C|G|F|UTIL|G\/F|F\/C|PG\/SG|SF\/PF)$/i;
+const SLOT = /^((?:MVP|CPT)\b.*|ANY ?FLEX|QB|RB|WR|TE|FLEX|DST|DEF|D|PG|SG|SF|PF|C|G|F|UTIL|G\/F|F\/C|PG\/SG|SF\/PF)$/i;
 function readEntries(rows) {
   const h = rows.findIndex((r) => r.some((c) => /^entry[ _]?id$/i.test(c.trim())));
   if (h < 0) return [];
@@ -200,21 +200,28 @@ export const withIds = (lineups, ids) => lineups.filter((l) => l.ids.every((i) =
 });
 
 const esc = (v) => { const s = String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+const allEntered = (lineups) => lineups.length > 0 && lineups.every((l) => l.entry);
+// The word comes first because phones cut long file names short.
+export const uploadName = (lineups, base, namesOnly) => `${namesOnly ? '' : allEntered(lineups) ? 'edit-' : 'new-'}${base}-lineups${namesOnly ? '-names-only' : ''}.csv`;
 export function exportUpload(lineups, players, siteKey, site, type) {
   const by = new Map(players.map((p) => [p.id, p]));
-  if (lineups.length && lineups.every((l) => l.entry)) { // edited entries go back with their entry IDs, and locked cells exactly as they came
-    const rows = lineups.map((l) => [...l.entry.info, ...l.slots.map((q, i) => (l.entry.ids?.[i] === q.id ? l.entry.cells[i] : siteKey === 'dk' ? `${by.get(q.id).name} (${q.id})` : `${q.id}:${by.get(q.id).name}`))]);
+  const siteId = (q, i) => (type === 'showdown' && !i && siteKey === 'dk' ? by.get(q.id).cptId ?? q.id : q.id); // DraftKings captains have their own ID
+  const write = (q, i) => (siteKey === 'dk' ? `${by.get(q.id).name} (${siteId(q, i)})` : `${q.id}:${by.get(q.id).name}`);
+  if (allEntered(lineups)) { // edited entries go back with their entry IDs, and locked cells exactly as they came
+    const rows = lineups.map((l) => [...l.entry.info, ...l.slots.map((q, i) => (l.entry.ids?.[i] === siteId(q, i) ? l.entry.cells[i] : write(q, i)))]);
     return [lineups[0].entry.head, ...rows].map((r) => r.map(esc).join(',')).join('\n') + '\n';
   }
   const head = type === 'classic' ? site.classic.slots : [site.showdown.captain, ...Array(5).fill(site.showdown.flex)];
   if (type === 'showdown' && siteKey === 'fd') head.splice(0, 6, 'MVP - 1.5X Points', ...Array(5).fill(site.sport === 'nba' ? 'UTIL' : 'AnyFLEX'));
-  const cell = (q, i) => {
-    const p = by.get(q.id), id = type === 'showdown' && !i && siteKey === 'dk' ? p.cptId ?? p.id : p.id;
-    if (id.startsWith('name:')) return p.name;
-    return siteKey === 'dk' ? `${p.name} (${id})` : `${id}:${p.name}`;
-  };
+  const cell = (q, i) => (siteId(q, i).startsWith('name:') ? by.get(q.id).name : write(q, i));
   return [head, ...lineups.map((l) => l.slots.map(cell))].map((r) => r.map(esc).join(',')).join('\n') + '\n';
 }
+
+// A projections page often covers several games. True when one of them is the single game that is open.
+export const coversGame = (page, slate) => {
+  const teams = [...new Set(slate.map((p) => teamKey(p.team)))];
+  return teams.length === 2 && page.some((p) => teamKey(p.team) === teams[0] && teamKey(p.opp) === teams[1]);
+};
 
 // Salary files only carry each player's season average. True while a slate still runs on those instead of real projections.
 export function onlyAverages(players) {
