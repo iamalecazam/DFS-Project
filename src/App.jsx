@@ -196,6 +196,7 @@ export default function App() {
         <Seg label="Slate" value={type} onChange={(v) => set({ type: v })} options={[['classic', 'Main slate'], ['showdown', siteKey === 'dk' ? 'Showdown' : 'Single game']]} />
         <Seg label="Contest type" value={mode} onChange={(v) => set({ mode: v })} options={[['cash', 'Cash'], ['gpp', 'GPP']]} />
         <Seg label="Presets" value={s.label} onChange={(v) => usePreset(v)} options={Object.values(presets).map((p) => [p.label, p.label])} />
+        {mode === 'gpp' && type === 'classic' && <div className="seg"><button type="button" aria-pressed={!!s.baker} onClick={() => setS({ baker: !s.baker })}>Baker style</button></div>}
         <div className="go">
           {job ? (
             <><progress max={job.total || 1} value={job.total ? job.done : undefined} aria-label={job.name} />
@@ -212,7 +213,7 @@ export default function App() {
         <div className="top"><h2 id="opts-h">{mode === 'cash' ? 'Cash' : 'GPP'} settings</h2>
           {changed > 0 && <button type="button" className="quiet" onClick={() => usePreset(preset.label)}>Reset to {preset.label}</button>}
           <button type="button" className="build" onClick={() => opts.current.close()}>Done</button></div>
-        <Settings key={buildKey} {...{ s, setS, mode, type, sport, site, players, byId }} />
+        <Settings key={buildKey} {...{ late: (g) => setPlayers((ps) => { const on = ps.some((p) => p.game === g && p.late); return ps.map((p) => (p.game === g ? { ...p, late: !on } : p)); }), s, setS, mode, type, sport, site, players, byId }} />
       </dialog>
 
       <dialog ref={dlg} aria-labelledby="slate-h">

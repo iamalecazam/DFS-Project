@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { presetsFor, siteOf } from '../src/engine/rules.js';
+import { derive } from '../src/engine/stats.js';
+import { sampleSlate } from '../src/engine/sample.js';
+import { optimize } from '../src/engine/optimizer.js';
+import { lateIds } from '../src/engine/baker.js';
+import { highs } from './helpers.js';
+
+const build = async (sport, k, edit = (p) => p, extra = {}) => {
+  const site = siteOf(sport, k), s = { ...presetsFor('gpp', 'classic', sport).mid, count: 10, baker: true, ...extra };
+  const players = derive(sampleSlate(k, 'classic', sport).map(edit), site, 'classic');
+  return { ...(await optimize({ highs, site, type: 'classic', players, s })), by: new Map(players.map((p) => [p.id, p])), players };
+};
+
+for (const k of ['dk', 'fd']) {
+  test(`${k} NFL Baker style stacks, stays near the top projection and mixes in low-owned players`, async () => {
+    const { lineups, by, notes, players } = await build('nfl', k);
+    assert.equal(lineups.length, 10); assert.deepEqual(notes, []);
+    const top = await optimize({ highs, site: siteOf('nfl', k), type: 'classic', players, s: { ...presetsFor('gpp', 'classic').mid, count: 1, ceilW: 0, fade: 0, variance: 0, stack: 0, bring: 0, oneRbPerTeam: false, maxVsDst: 8 } });
+    const qbs = {};
+    for (const l of lineups) {
+      const ps = l.ids.map((id) => by.get(id)), qb = ps.find((p) => p.pos === 'QB');
+      assert.ok(ps.filter((p) => p.team === qb.team && ['WR', 'TE'].includes(p.pos)).length >= 2);
+      assert.ok(ps.filter((p) => p.ownV < 10).length >= 3); assert.ok(l.proj >= top.lineups[0].proj - 10.02); assert.ok(l.fit.own >= 4);
+      qbs[qb.id] = (qbs[qb.id] ?? 0) + 1;
+    }
+    assert.ok(Math.max(...Object.values(qbs)) <= 2);
+  });
+  test(`${k} NBA Baker style keeps later games open and grades against the field`, async () => {
+    const games = [...new Set(sampleSlate(k, 'classic', 'nba').map((p) => p.game))], tip = Date.UTC(2026, 11, 28, 19);
+    const edit = (p) => (k === 'dk' ? { ...p, start: tip + (games.indexOf(p.game) >= games.length / 2 ? 9e6 : 0) } : { ...p, start: 0, late: games.indexOf(p.game) >= games.length / 2 });
+    const { lineups, by, notes, players } = await build('nba', k, edit), late = lateIds(players);
+    assert.equal(lineups.length, 10); assert.deepEqual(notes, []);
+    lineups.forEach((l) => { assert.ok(l.ids.filter((id) => late.has(id)).length >= 3); assert.ok(l.ids.some((id) => by.get(id).ownV < 10)); assert.ok(l.fit.proj >= 79 && l.fit.own >= 29); });
+  });
+}
+test('questionable players go in half the lineups at most, and missing game times are pointed out', async () => {
+  const plain = await build('nba', 'fd', (p) => ({ ...p, start: 0 }), { baker: false, maxExp: 100, variance: 0 }), n = {};
+  plain.lineups.forEach((l) => l.ids.forEach((id) => { n[id] = (n[id] ?? 0) + 1; }));
+  const [star, had] = Object.entries(n).sort((a, b) => b[1] - a[1])[0];
+  assert.ok(had > 5); assert.ok(plain.lineups.every((l) => !l.fit));
+  const r = await build('nba', 'fd', (p) => ({ ...p, start: 0, ...(p.id === star ? { status: 'Q' } : {}) }), { maxExp: 100, variance: 0 });
+  assert.ok(r.lineups.filter((l) => l.ids.includes(star)).length <= 5); assert.match(r.notes.join(), /no game times/);
+});
+test('Baker rules that cannot be met are dropped and reported', async () => {
+  const r = await build('nfl', 'fd', (p) => ({ ...p, own: 50 }), { count: 2 });
+  assert.equal(r.lineups.length, 2); assert.match(r.notes.join(), /2 of 2 lineups could not meet every Baker rule/);
+});

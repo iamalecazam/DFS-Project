@@ -2,6 +2,7 @@
 import { BASE, FLEX_POS, CAPTAIN_X, captainSalary, rosterSize, slotLimits, slotTakes, onlyIn, posOf } from './rules.js';
 import { rng, outcomeModel } from './stats.js';
 import { auditLineup } from './audit.js';
+import { bakerRules, BAKER, BAKER_DROPS, LOW_OWN } from './baker.js';
 
 const num = (v) => { const r = Math.round(v * 1e4) / 1e4; return Object.is(r, -0) ? 0 : r; };
 export const expr = (terms) => terms.filter(([c]) => num(c) !== 0)
@@ -18,7 +19,7 @@ export const baseScore = (p, s) => {
 };
 
 // ctx: { site, type, pool, s, scores, prev, blocked:Set, forced:Set, skip:Set }
-export function buildModel({ site, type, pool, s, scores, prev = [], blocked = new Set(), forced = new Set(), skip = new Set() }) {
+export function buildModel({ site, type, pool, s, scores, prev = [], blocked = new Set(), forced = new Set(), skip = new Set(), baker = null }) {
   const showdown = type === 'showdown', nba = site.sport === 'nba', size = rosterSize(site, type);
   const ids = pool.map((_, i) => i);
   const rows = [], bins = [], unit = [];
@@ -83,6 +84,12 @@ export function buildModel({ site, type, pool, s, scores, prev = [], blocked = n
     add(ys, '>=', 1);
   }
   if (s.ownCap > 0 && !skip.has('own')) add(ids.flatMap((i) => u(i, pool[i].ownV)), '<=', s.ownCap);
+  if (baker) {
+    if (!skip.has('lows')) add(sum((p) => p.ownV < LOW_OWN), '>=', baker.lows);
+    if (baker.lateMin && !skip.has('late')) add(sum((p) => baker.late.has(p.id)), '>=', baker.lateMin);
+    if (baker.maxOwn && !skip.has('maxOwn')) add(ids.flatMap((i) => u(i, pool[i].ownV)), '<=', baker.maxOwn);
+    if (baker.minProj && !skip.has('minProj')) add(ids.flatMap((i) => u(i, pool[i].proj)), '>=', baker.minProj - 0.01);
+  }
   if (!skip.has('groups')) s.groups.forEach((g) => {
     const set = new Set(g.ids);
     add(sum((p) => set.has(p.id)), g.op === 'min' ? '>=' : '<=', g.n);
@@ -115,7 +122,7 @@ export function arrange(picks, site, type, captain) {
 
 // Fill basketball slots so the latest tip-offs sit in the slots that take the most positions, for late swap.
 export function arrangeHoops(picks, slots) {
-  const ps = [...picks].sort((a, b) => (a.start ?? 0) - (b.start ?? 0) || b.salary - a.salary), n = slots.length;
+  const ps = [...picks].sort((a, b) => (a.start ?? 0) - (b.start ?? 0) || !!a.late - !!b.late || b.salary - a.salary), n = slots.length;
   const best = Array(1 << n).fill(-1), from = Array(1 << n).fill(-1);
   best[0] = 0;
   for (let m = 0, k; m < 1 << n; m++) { // the first k players fill the slot set m
@@ -165,14 +172,18 @@ export async function optimalRates({ highs, site, type, players, s, draws = 100,
   return { draws, rows: [...hits].map(([id, n]) => ({ id, rate: (n / draws) * 100, cap: ((caps.get(id) ?? 0) / draws) * 100 })).sort((a, b) => b.rate - a.rate) };
 }
 
-export async function optimize({ highs, site, type, players, s, onProgress = () => {} }) {
+export async function optimize({ highs, site, type, players, s: chosen, onProgress = () => {} }) {
+  const on = !!chosen.baker && type === 'classic', nfl = site.sport !== 'nba', s = on && nfl ? { ...chosen, stack: Math.max(chosen.stack, BAKER.nfl.stack) } : chosen;
   const pool = eligible(players, s);
   const lineups = [], notes = [], byId = new Map(pool.map((p) => [p.id, p]));
   if (pool.length < rosterSize(site, type)) return { lineups, notes: ['Not enough players have projections. Import projections or lower the minimum projection.'] };
   const used = new Map(), n = s.count;
   const model = outcomeModel(pool, rng(s.seed * 7919 + 13));
   const base = pool.map((p) => baseScore(p, s));
-  const maxOf = (p) => Math.max(1, Math.floor((n * Math.min(p.maxExp ?? 100, s.maxExp)) / 100 + 1e-9));
+  const top = on && solveOnce(highs, { site, type, pool, s: { ...s, variance: 0, leave: site.cap, groups: [] }, scores: pool.map((p) => p.proj), skip: new Set(['lock', 'stack', 'second', 'game', 'own', 'rb', 'dst']) });
+  const baker = top ? bakerRules({ site, players, pool, n, best: top.picks.reduce((a, p) => a + p.proj, 0) }) : null, bent = new Map();
+  if (baker) pool.forEach((p, i) => { base[i] += baker.bonus(p); });
+  const maxOf = (p) => Math.max(1, Math.min(baker ? baker.cap(p) : Infinity, Math.floor((n * Math.min(p.maxExp ?? 100, s.maxExp)) / 100 + 1e-9)));
   const minOf = (p) => Math.min(n, Math.ceil((n * (p.minExp ?? 0)) / 100 - 1e-9));
   const size = rosterSize(site, type);
   const tooClose = (ids, l) => l.ids.filter((id) => ids.has(id)).length > size - s.uniques;
@@ -199,12 +210,17 @@ export async function optimize({ highs, site, type, players, s, onProgress = () 
       if (need >= n - k) due.add(p.id);
       if ((used.get(p.id) ?? 0) < Math.floor((minOf(p) * (k + 1)) / n)) paced.add(p.id);
     });
-    const ctx = { scores, blocked };
-    let got = solve({ ...ctx, forced: new Set([...due, ...paced]) });
+    const ctx = { scores, blocked, baker }, all = new Set([...due, ...paced]);
+    let got = solve({ ...ctx, forced: all });
+    if (!got && baker) for (let d = 1; !got && d <= BAKER_DROPS.length; d++) {
+      ctx.skip = new Set(BAKER_DROPS.slice(0, d).map(([key]) => key));
+      got = solve({ ...ctx, forced: all });
+      if (got) bent.set(d, (bent.get(d) ?? 0) + 1);
+    }
     if (!got && paced.size) got = solve({ ...ctx, forced: due });
     if (!got && due.size) got = solve({ ...ctx, forced: new Set() });
     if (!got) {
-      const fix = RELAX.filter(([key]) => solve({ ...ctx, skip: new Set([key]) })).map(([, label]) => label);
+      const fix = RELAX.filter(([key]) => solve({ ...ctx, skip: new Set([...(ctx.skip ?? []), key]) })).map(([, label]) => label);
       if (solve({ scores })) fix.unshift('maximum exposure');
       notes.push(`${k ? `Stopped after ${k} of ${n} lineups` : 'No legal lineup fits these rules'}. ${fix.length ? `Loosening any one of these would allow more: ${fix.join('; ')}.` : 'Several rules conflict at once. Loosen stacks, locks and minimum salary together.'}`);
       break;
@@ -213,9 +229,14 @@ export async function optimize({ highs, site, type, players, s, onProgress = () 
     picks.forEach((p) => used.set(p.id, (used.get(p.id) ?? 0) + 1));
     const lineup = summarize(picks, site, type, cap), bad = auditLineup(lineup, byId, site, type, s);
     if (bad.length) throw new Error(`Lineup ${k + 1} failed its rules check (${bad.join('; ')}). Nothing was saved.`);
-    lineups.push(lineup);
+    lineups.push(baker ? { ...lineup, fit: baker.grade(lineup, byId) } : lineup);
     onProgress(k + 1, n);
   }
+  if (bent.size) {
+    const worst = Math.max(...bent.keys()), total = [...bent.values()].reduce((a, x) => a + x, 0);
+    notes.push(`${total} of ${lineups.length} lineups could not meet every Baker rule on this slate, so some go without ${BAKER_DROPS.slice(0, worst).filter(([key]) => key !== 'late' || baker.lateMin).map(([, label]) => label).join(' or ')}.`);
+  }
+  if (baker?.noTimes && lineups.length) notes.push('This file has no game times. Open Settings and tap the games that start later, so Baker style can keep three spots open for late swap.');
   const short = pool.filter((p) => (used.get(p.id) ?? 0) < minOf(p) && lineups.length === n);
   if (short.length) notes.push(`Minimum exposure not reached for ${short.map((p) => p.name).join(', ')}, because other rules got in the way.`);
   return { lineups, notes };

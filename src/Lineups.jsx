@@ -64,6 +64,7 @@ export default function Lineups({ lineups, byId, site, download, copy, sim, remo
           <h3><span>Lineup {i + 1}</span><small>{l.stack}</small><button type="button" className="quiet" aria-label={`Delete lineup ${i + 1}`} onClick={() => remove(l.key)}>×</button></h3>
           {l.entry && <p className="swap">{l.entry.info[(l.entry.head ?? []).findIndex((c) => /^contest[ _]?name$/i.test(c))] ?? l.entry.info[1]}</p>}
           {l.swap && <p className="swap">Out: {l.swap.out.map((id) => byId.get(id)?.name).join(', ')}<br /><b className="up">In: {l.swap.in.map((id) => byId.get(id)?.name).join(', ')}</b></p>}
+          {l.fit && <p className="fit">Projection beats {l.fit.proj.toFixed(0)}% of the field. Less popular than {l.fit.own.toFixed(0)}%. {l.fit.lows} low-owned{l.fit.late == null ? '' : `, ${l.fit.late} in later games`}.</p>}
           <table><tbody>{l.slots.map((q, k) => {
             const p = byId.get(q.id), cap = q.slot === 'CPT' || q.slot === 'MVP';
             return <tr key={q.id} className={l.swap?.in.includes(q.id) ? 'new' : ''}><td className={`slot ${q.slot}`}>{q.slot}</td><td className="name">{p?.name}<span>{p?.team}</span>{p?.status && <b className={`tag ${health(p)}`} title={health(p) === 'Other' ? p.status : health(p)}>{p.status}</b>}{late && p && started(p, now) && <span>started</span>}</td><td>{money(p ? (cap ? captainSalary(p.salary) : p.salary) : 0)}</td><td>{f1((p?.proj ?? 0) * (cap ? CAPTAIN_X : 1))}</td></tr>;
