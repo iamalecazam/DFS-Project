@@ -46,6 +46,9 @@ The download has the same columns, ready to upload. Lineups built from a DraftKi
 On FanDuel, use the file from CSV Edit on the Upcoming page the same way. This also works before lock, to replace a player who was ruled out.
 Before the first game starts, **Rebuild all entries** fills those same entries with a new build, and each contest gets it from the top.
 
+Single games have no late swap, because every player locks at once. **Rebuild all entries** works there too: import the entries file before kickoff,
+and anyone now listed as out is left out of the new build.
+
 FanDuel and Daily Fantasy Fuel files have no start times, so tap the games that have started. FanDuel only allows late swap in contests marked for it. Football swaps follow your stack settings while the quarterback's game is still open.
 The file format comes from published descriptions, not a real contest file.
 

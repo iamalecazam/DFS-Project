@@ -108,3 +108,29 @@ test('season averages are told apart from projections', () => {
   assert.equal(onlyAverages([{ proj: 7.5 }]), true); // saved by an older version
   assert.equal(onlyAverages([{ proj: 7.5, alts: {} }]), false);
 });
+
+for (const k of ['fd', 'dk']) test(`${k} single-game entries load, rebuild without an out player and save with entry IDs`, async () => {
+  const site = SITES[k], one = presetsFor('gpp', 'showdown').mid, dk = k === 'dk', pad = Array(12).fill('');
+  const base = sampleSlate(k, 'showdown').map((p, i) => ({ ...p, id: dk ? `${1000 + i}` : `140001-${1000 + i}`, cptId: dk ? `${5000 + i}` : undefined })), by = new Map(base.map((p) => [p.id, p]));
+  const game = [...new Set(base.map((p) => p.team))].join('@');
+  const { lineups } = await run(k, 'showdown', { ...one, count: 6 }, derive(base, site, 'showdown'));
+  const cell = (q, i) => (dk ? `${by.get(q.id).name} (${i ? q.id : by.get(q.id).cptId})` : q.id);
+  const slots = dk ? ['CPT', ...Array(5).fill('FLEX')] : ['MVP - 1.5X Points', ...Array(5).fill('AnyFLEX')], info = dk ? ['Entry ID', 'Contest Name', 'Contest ID', 'Entry Fee'] : ['entry_id', 'contest_id', 'contest_name', 'entry_fee'];
+  const mine = [[...info, ...slots, '', 'Instructions'], ...lineups.map((l, i) => [`${7000 + i}`, dk ? 'MNF' : '140001-9', dk ? '9' : 'MNF', '0.05', ...l.slots.map(cell), '', ''])];
+  const list = dk ? [['Position', 'Name + ID', 'Name', 'ID', 'Roster Position', 'Salary', 'Game Info', 'TeamAbbrev', 'AvgPointsPerGame'], ...base.flatMap((p) => [[p.pos, '', p.name, p.cptId, 'CPT', p.salary * 1.5], [p.pos, '', p.name, p.id, 'FLEX', p.salary]].map((r) => [...r, `${game} 12/28/2026 08:15PM ET`, p.team, p.proj]))]
+    : [['Player ID + Player Name', 'Id', 'Position', 'First Name', 'Nickname', 'Last Name', 'FPPG', 'Played', 'Salary', 'Game', 'Team', 'Opponent', 'Injury Indicator', 'Injury Details', 'Tier', '', '', 'Roster Position'], ...base.map((p) => ['', p.id, p.pos, '', p.name, '', p.proj, 9, p.salary, game, p.team, p.opp, '', '', '', '', '', 'MVP - 1.5X Points/AnyFLEX'])];
+  const f = importSlate(Array.from({ length: Math.max(mine.length, list.length) }, (_, i) => [...(mine[i] ?? pad), ...(list[i] ?? [])].join(',')).join('\n'));
+  assert.deepEqual([f.site, f.type, f.players.length, f.entries.length], [k, 'showdown', base.length, 6]);
+  const got = lineupsFromEntries(f.entries, derive(f.players, site, 'showdown'), site, 'showdown');
+  assert.deepEqual(got.map((l) => [l.salary, l.slots]), lineups.map((l) => [l.salary, l.slots]));
+  const head = mine[0].slice(0, 10).join(','), same = exportUpload(got, f.players, k, site, 'showdown').trim().split('\n');
+  assert.deepEqual(same, mine.map((r) => r.slice(0, 10).join(','))); // untouched entries go back exactly as they came
+  const victim = got[0].slots[0].id, players = derive(f.players.map((p) => (p.id === victim ? { ...p, out: true } : p)), site, 'showdown');
+  const built = await run(k, 'showdown', { ...one, count: mostEntries(got) }, players), next = fillEntries(got, built.lineups);
+  const out = exportUpload(next, players, k, site, 'showdown').trim().split('\n');
+  assert.equal(out[0], head); assert.equal(out.length, 7);
+  next.forEach((l, i) => {
+    assert.ok(!l.ids.includes(victim)); assert.ok(out[i + 1].startsWith(`${7000 + i},`));
+    const p = by.get(l.slots[0].id); assert.ok(out[i + 1].split(',')[4].includes(dk ? `(${p.cptId})` : p.id));
+  });
+});

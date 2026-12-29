@@ -101,13 +101,13 @@ export async function lateSwap({ highs, site, type, players, s, lineups, how = '
 // The same players can be entered in several contests, so entries keep separate keys.
 export const uniqueKeys = (lineups) => { const seen = new Map(); return lineups.map((l) => { const k = l.slots.map((q) => q.id).join('|'), n = seen.get(k) ?? 0; seen.set(k, n + 1); return { ...l, key: n ? `${k}#${n}` : k }; }); };
 
-// Lineups from a DraftKings entries file, matched to the players in the same file.
-export function lineupsFromEntries(entries, players, site) {
-  const byId = new Map(players.map((p) => [p.id, p])), out = [];
+// Lineups from an entries file, matched to the players in the same file.
+export function lineupsFromEntries(entries, players, site, type = 'classic') {
+  const byId = new Map(players.map((p) => [p.id, p])), captains = new Map(players.filter((p) => p.cptId).map((p) => [p.cptId, p])), out = [];
+  const one = type === 'showdown', names = one ? [site.showdown.captain, ...Array(site.showdown.size - 1).fill(site.showdown.flex)] : site.classic.slots;
   for (const entry of entries) {
-    const { ids } = entry;
-    const ps = ids.map((id) => byId.get(id));
-    if (ps.length === site.classic.slots.length && ps.every(Boolean)) out.push({ ...summarize(ps, site, 'classic', null, ids.map((id, i) => ({ slot: site.classic.slots[i], id }))), entry });
+    const ps = entry.ids.map((id, i) => (one && !i && captains.get(id)) || byId.get(id));
+    if (ps.length === names.length && ps.every(Boolean)) out.push({ ...summarize(ps, site, type, one ? ps[0] : null, ps.map((p, i) => ({ slot: names[i], id: p.id }))), entry });
   }
   return uniqueKeys(out);
 }
