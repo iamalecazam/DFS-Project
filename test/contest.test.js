@@ -24,7 +24,7 @@ test('payouts add up, and the field simulation is consistent', async () => {
   const { lineups, players } = await run('dk', 'classic', PRESETS.gpp.mid);
   for (const contest of ['mid', 'double', 'h2h']) {
     const r = simulate({ site: SITES.dk, type: 'classic', players, lineups, contest, size: 500, sims: 400 });
-    assert.equal(r.lineups.length, 20);
+    assert.equal(r.lineups.length, 25);
     r.lineups.forEach((l) => assert.ok(l.win <= l.cash + 1e-9 && l.cash <= 100 && l.p10 < l.p50 && l.p50 < l.p90));
   }
 });

@@ -30,7 +30,7 @@ export function legality(k) {
   }
   test(`${k} showdown lineups are legal`, async () => {
     const { lineups, by, notes } = await run(k, 'showdown', presetsFor('gpp', 'showdown').mid);
-    assert.equal(lineups.length, 20, notes.join());
+    assert.equal(lineups.length, 25, notes.join());
     for (const l of lineups) {
       const ps = l.slots.map((q) => by.get(q.id));
       assert.equal(new Set(l.ids).size, 6);

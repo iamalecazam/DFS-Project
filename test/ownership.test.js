@@ -9,13 +9,13 @@ import { buildField } from '../src/engine/contest.js';
 // Invented numbers in the layout of a STAT-API single-game ownership file.
 const HEAD = 'slate_id,group,kind,entry_type,size_tier,contest_id,contest_name,player_id,name,team,position,captain_salary,flex_salary,captain_pct,flex_pct,total_pct';
 const C = [['cash:2', 'cash', '', '2', 1, 'Head to Head'], ['cash:101-1k', 'cash', '', '101-1k', 2, 'Double Up'], ['gpp:s', 'gpp', 'single_entry', '1k-10k', 3, 'Squib (Single Entry)'],
-  ['gpp:a', 'gpp', 'multi_entry', '1k-10k', 4, 'Snap (20 Entries Max)'], ['gpp:b', 'gpp', 'multi_entry', '10k-100k', 5, 'Punt (150 Entries Max)']];
+  ['gpp:a', 'gpp', 'multi_entry', '1k-10k', 4, 'Snap (25 Entries Max)'], ['gpp:b', 'gpp', 'multi_entry', '10k-100k', 5, 'Punt (150 Entries Max)']];
 const file = (ps) => [HEAD, ...C.flatMap(([g, k, e, t, id, n]) => ps.map((p, i) => [9, g, k, e, t, id, n, i, p.name, p.team, p.pos === 'DST' ? 'D' : p.pos, p.salary * 1.5, p.salary, p.m ?? id, 10, (p.m ?? id) + 10].join(',')))].join('\n');
 
 test('contest ownership uses the contest closest to the build', () => {
   const f = file([{ name: 'A Bee', team: 'CIN', pos: 'QB', salary: 9000 }]);
   assert.deepEqual(['cash', 'single', 'mid', 'mass'].map((g) => { const r = readOwnership(f, g); return [r.contest, r.type, r.recs.length, r.recs[0].own, r.recs[0].mvp]; }),
-    [['Double Up', 'showdown', 1, 12, 2], ['Squib (Single Entry)', 'showdown', 1, 13, 3], ['Snap (20 Entries Max)', 'showdown', 1, 14, 4], ['Punt (150 Entries Max)', 'showdown', 1, 15, 5]]);
+    [['Double Up', 'showdown', 1, 12, 2], ['Squib (Single Entry)', 'showdown', 1, 13, 3], ['Snap (25 Entries Max)', 'showdown', 1, 14, 4], ['Punt (150 Entries Max)', 'showdown', 1, 15, 5]]);
   assert.equal(readOwnership('Name,Proj,Own\nA Bee,20,5', 'mass'), null);
 });
 test('a main slate file with empty captain columns is not taken for a single game', () => {

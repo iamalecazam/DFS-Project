@@ -162,7 +162,7 @@ export function readOwnership(text, goal) {
   rows.slice(1).forEach((r) => { const k = col(r, 'contestid'); if (r[name]) groups.set(k, [...(groups.get(k) ?? []), r]); });
   const kind = (r) => (/^cash/.test(col(r, 'kind') || col(r, 'group')) ? 'cash' : 'gpp'), single = (r) => /single/i.test(col(r, 'entrytype') || col(r, 'contestname'));
   const fit = ([r]) => (kind(r) === (goal === 'cash' ? 'cash' : 'gpp') ? 1e9 : 0) + (goal !== 'cash' && single(r) === (goal === 'single') ? 1e8 : 0)
-    + (goal === 'mass' && /150 Entries/i.test(col(r, 'contestname')) || goal === 'mid' && /\b20 Entries/i.test(col(r, 'contestname')) ? 1e7 : 0) + Math.min(9e6, tierTop(col(r, 'sizetier')));
+    + (goal === 'mass' && /150 Entries/i.test(col(r, 'contestname')) || goal === 'mid' && /\b2[05] Entries/i.test(col(r, 'contestname')) ? 1e7 : 0) + Math.min(9e6, tierTop(col(r, 'sizetier')));
   const best = [...groups.values()].sort((a, b) => fit(b) - fit(a))[0];
   if (!best) return null;
   const seats = best.some((r) => toNum(col(r, 'captainpct')) > 0); // a full slate may carry the captain columns empty

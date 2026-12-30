@@ -33,7 +33,7 @@ test('late swap keeps started players in place and only adds players who have no
   const star = late.sort((a, b) => b.proj - a.proj)[0].id, players = ready((p) => (p.id === star ? { ...p, out: true } : p)), by = new Map(players.map((p) => [p.id, p]));
   for (const how of ['all', 'out']) {
     const r = await swap(players, how);
-    assert.equal(r.lineups.length, 20);
+    assert.equal(r.lineups.length, 25);
     assert.equal(r.stuck, 0);
     r.lineups.forEach((l, i) => { legal(built.lineups[i], l, by); assert.ok(!l.ids.includes(star)); });
     if (how === 'out') r.lineups.forEach((l, i) => { if (!built.lineups[i].ids.includes(star)) assert.deepEqual(l.slots, built.lineups[i].slots); });
@@ -47,7 +47,7 @@ test('a player ruled out after tip-off stays, and nothing changes once every gam
   const r = await swap(players, 'all');
   assert.ok(r.lineups[0].ids.includes(gone));
   const end = await swap(players, 'all', built.lineups, at(30));
-  assert.deepEqual([end.changed, end.locked], [0, 20]);
+  assert.deepEqual([end.changed, end.locked], [0, 25]);
 });
 
 test('late swap picks the best possible replacement', async () => {

@@ -59,7 +59,7 @@ export const PRESETS = {
   },
   gpp: {
     single: { label: 'Single entry', ...common, count: 1, floorW: 0, ceilW: 40, variance: 0, fade: 20, stack: 1, bring: 1, second: false, leave: 1000, uniques: 1, maxExp: 100, ownCap: 0 },
-    mid: { label: '20-max', ...common, count: 20, floorW: 0, ceilW: 40, variance: 40, fade: 30, stack: 2, bring: 1, second: false, leave: 1500, uniques: 2, maxExp: 50, ownCap: 0 },
+    mid: { label: '25-max', ...common, count: 25, floorW: 0, ceilW: 40, variance: 40, fade: 30, stack: 2, bring: 1, second: false, leave: 1500, uniques: 2, maxExp: 50, ownCap: 0 },
     mass: { label: '150-max', ...common, count: 150, floorW: 0, ceilW: 50, variance: 60, fade: 40, stack: 2, bring: 1, second: false, leave: 2000, uniques: 3, maxExp: 35, ownCap: 0 },
   },
 };
