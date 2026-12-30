@@ -1,4 +1,5 @@
 import { posText, rosterSize } from './engine/rules.js';
+import { LOW_OWN } from './engine/baker.js';
 import { money } from './lib.js';
 
 // Always lists the current value, even when it is not one of the usual choices.
@@ -40,7 +41,19 @@ function Groups({ groups, onChange, players, byId }) {
   );
 }
 
-export default function Settings({ s, setS, mode, type, sport, site, players, byId }) {
+function Baker({ nfl, players, late }) {
+  const games = new Map(players.map((p) => [p.game, p])), timed = players.some((p) => p.start > 1e12);
+  return (
+    <div className="baker"><b>Sharp mode is on</b>
+      <ul>{(nfl ? ['At least two receivers with your QB', 'Within 10 points of the best possible projection', `At least three players under ${LOW_OWN}% owned`, 'Less popular than the most popular 5% of lineups', 'No QB in more than about 20% of lineups']
+        : ['Projection in the top 20% of the field', `At least one player under ${LOW_OWN}% owned`, 'Less popular than at least 30% of the field', 'At least three players in later games, for late swap']).map((t) => <li key={t}>{t}</li>)}<li>Questionable players in half your lineups at most</li></ul>
+      {!nfl && !timed && <><p>This file has no game times. Tap the games that start later:</p><div className="chips">{[...games.keys()].sort().map((g) => <button key={g} type="button" aria-pressed={!!games.get(g).late} onClick={() => late(g)}>{g.replace('-', ' / ')}</button>)}</div></>}
+      <small>From rules Alex Baker has shared publicly. Not made or endorsed by Baker.</small>
+    </div>
+  );
+}
+
+export default function Settings({ late, s, setS, mode, type, sport, site, players, byId }) {
   const cash = mode === 'cash', classic = type === 'classic', nfl = sport === 'nfl', size = rosterSize(site, type);
   const bind = (k) => ({ id: `set-${k}`, value: s[k], onChange: (v) => setS({ [k]: v }) });
   const upTo = (n, none) => Array.from({ length: n + 1 }, (_, i) => [i, i ? String(i) : none]);
@@ -50,6 +63,7 @@ export default function Settings({ s, setS, mode, type, sport, site, players, by
   </>;
   return (
     <form onSubmit={(e) => e.preventDefault()}>
+      {s.baker && !cash && classic && <Baker {...{ nfl, players, late }} />}
       {cash
         ? <Pick {...bind('floorW')} label="Play it safe" help="Favors players who rarely bust" options={[[0, 'Off'], [20, 'Light'], [35, 'Medium'], [60, 'Strong']]} show={pct} />
         : <>{stacks}<Pick {...bind('fade')} label="Avoid popular players" options={[[0, 'Off'], [20, 'Light'], [30, 'Medium'], [40, 'Strong']]} show={pct} /></>}

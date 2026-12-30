@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { SPORTS, siteOf, presetsFor } from './engine/rules.js';
 import { derive } from './engine/stats.js';
 import { sampleSlate } from './engine/sample.js';
-import { nameKey, teamKey, importSlate, importProjections, onlyAverages, coversGame, sameSlate, carryOver, withIds, uploadName, exportUpload } from './engine/csv.js';
+import { nameKey, teamKey, importSlate, importProjections, readOwnership, applyOwnership, onlyAverages, coversGame, sameSlate, carryOver, withIds, uploadName, exportUpload } from './engine/csv.js';
 import { easternNow, started, lineupsFromEntries, mostEntries, fillEntries } from './engine/lateswap.js';
 import { bookmark } from './bookmarklet.js';
 import { applyNews, isFresh } from './engine/news.js';
@@ -115,9 +115,26 @@ export default function App() {
   const rates = (draws) => start('Solving simulated slates', 'optimals', { s, draws }, (r) => set((o) => ({ optimals: { ...o.optimals, [buildKey]: r } })));
   const without = (o, key) => Object.fromEntries(Object.entries(o).filter(([k]) => !k.startsWith(key)));
 
+  // Contest ownership goes onto a slate that is already loaded: the open one if it fits, else any that does. False when the text is something else.
+  const takeOwnership = (text) => {
+    const one = readOwnership(text, 'mass')?.type; // the file may be for the other slate type, which has its own build settings
+    if (!one) return false;
+    const set0 = presetsFor(mode, one, sport), label = st.settings[`${prefix(sport)}${one}-${mode}`]?.label;
+    const f = readOwnership(text, mode === 'cash' ? 'cash' : Object.keys(set0).find((k) => set0[k].label === label) ?? 'mid');
+    const tries = [slateKey, ...Object.keys(st.slates)].filter((k) => st.slates[k]?.name && k.endsWith(`-${f.type}`)).map((k) => ({ k, ...applyOwnership(f, st.slates[k].players) }));
+    const hit = tries.find((x) => x.matched >= Math.min(5, f.recs.length) && x.matched >= f.recs.length * 0.6 && x.priced >= x.matched * 0.6);
+    if (!hit) throw new Error(tries.some((x) => x.matched >= f.recs.length * 0.6) ? 'These players match your slate but the salaries do not, so this ownership is probably for the other site. Nothing was changed.'
+      : `This is an ownership file. Load the player list for the same ${f.type === 'showdown' ? 'single game' : 'slate'} first, then add this. Nothing was changed.`);
+    set((o) => ({ ...(hit.k === slateKey ? {} : { sport: hit.k.startsWith('nba-') ? 'nba' : 'nfl', siteKey: hit.k.includes('dk-') ? 'dk' : 'fd', type: f.type }), slates: { ...o.slates, [hit.k]: { ...o.slates[hit.k], players: hit.players } } }));
+    setTab('players');
+    setMsg({ text: `Added ownership for ${hit.matched} players${f.contest ? ` from ${f.contest}` : ''}. Projections were not changed.${lineups.length ? ' Build again to use it.' : ''}` });
+    return true;
+  };
+
   // Returns true once a slate (or fresh projections for the loaded one) is in place.
   const loadSlate = (text, label) => {
     try {
+      if (takeOwnership(text)) return true;
       const r = importSlate(text), key = `${prefix(r.sport)}${r.site}-${r.type}`, siteName = siteOf(r.sport, r.site).name, old = st.slates[key];
       if (r.noIds && r.type === 'classic' && type === 'showdown' && slate?.name && r.sport === sport && r.site === siteKey && coversGame(r.players, slate.players)) {
         const m = importProjections(text, slate.players), few = m.matched < slate.players.length / 3;
@@ -196,6 +213,7 @@ export default function App() {
         <Seg label="Slate" value={type} onChange={(v) => set({ type: v })} options={[['classic', 'Main slate'], ['showdown', siteKey === 'dk' ? 'Showdown' : 'Single game']]} />
         <Seg label="Contest type" value={mode} onChange={(v) => set({ mode: v })} options={[['cash', 'Cash'], ['gpp', 'GPP']]} />
         <Seg label="Presets" value={s.label} onChange={(v) => usePreset(v)} options={Object.values(presets).map((p) => [p.label, p.label])} />
+        {mode === 'gpp' && type === 'classic' && <div className="seg"><button type="button" aria-pressed={!!s.baker} onClick={() => setS({ baker: !s.baker })}>Sharp mode</button></div>}
         <div className="go">
           {job ? (
             <><progress max={job.total || 1} value={job.total ? job.done : undefined} aria-label={job.name} />
@@ -212,7 +230,7 @@ export default function App() {
         <div className="top"><h2 id="opts-h">{mode === 'cash' ? 'Cash' : 'GPP'} settings</h2>
           {changed > 0 && <button type="button" className="quiet" onClick={() => usePreset(preset.label)}>Reset to {preset.label}</button>}
           <button type="button" className="build" onClick={() => opts.current.close()}>Done</button></div>
-        <Settings key={buildKey} {...{ s, setS, mode, type, sport, site, players, byId }} />
+        <Settings key={buildKey} {...{ late: (g) => setPlayers((ps) => { const on = ps.some((p) => p.game === g && p.late); return ps.map((p) => (p.game === g ? { ...p, late: !on } : p)); }), s, setS, mode, type, sport, site, players, byId }} />
       </dialog>
 
       <dialog ref={dlg} aria-labelledby="slate-h">
@@ -249,7 +267,7 @@ export default function App() {
           {tab === 'lineups' && !job && (entered ? <p className="msg part"><span>These are your {lineups.length} entered lineups.</span><button type="button" onClick={park}>Build new ones instead</button></p>
             : !!parked.length && <p className="msg part"><span>Your {parked.length} entered lineups are set aside. Injury alerts here do not cover them.</span><button type="button" onClick={unpark}>Go back to them</button></p>)}
           {tab === 'news' && <News key={`${slateKey}-${!!slate?.name}`} {...{ sport, news: news.data, state: news.state, players, real: !!slate?.name, patchPlayer }} />}
-          {tab === 'players' && <Pool key={slateKey} {...{ sport, players, mode, type, patchPlayer, setPlayers }} />}
+          {tab === 'players' && <Pool key={slateKey} {...{ sport, players, mode, type, patchPlayer, setPlayers, takeOwnership }} />}
           {!['players', 'news', 'optimals'].includes(tab) && !lineups.length && <p className="empty">No {mode === 'cash' ? 'cash' : 'GPP'} lineups yet. Press Build and they will show up here.</p>}
           {tab === 'lineups' && !!lineups.length && <Lineups {...{ lineups, byId, site, now, late: canSwap ? { players, siteKey, run: lateSwap, mark: (g) => setPlayers((ps) => { const on = ps.some((p) => p.game === g && p.live); return ps.map((p) => (p.game === g ? { ...p, live: !on } : p)); }), busy: !!job, undo: build.before && (() => { setBuild({ lineups: build.before }); setMsg(null); }) } : null, download, copy, siteKey, noIds: !slate?.name || slate.noIds, sample: !slate?.name, sim: build.sim, remove: (key) => setBuild({ lineups: lineups.filter((l) => l.key !== key) }) }} />}
           {tab === 'exposure' && !!lineups.length && <Exposure {...{ lineups, byId, type, site }} />}

@@ -48,8 +48,9 @@ export function buildField(pool, site, type, count, rand) {
   const tilt = budgetTilt((t) => slots.reduce((a, [g, n]) => a + (n * g.reduce((x, i) => x + wt(i, t) * pool[i].salary, 0)) / (g.reduce((x, i) => x + wt(i, t), 0) || 1), 0), site.cap * 0.985);
   const w = (i) => wt(i, tilt);
   const pick = nba ? {} : Object.fromEntries(['QB', 'RB', 'WR', 'TE', 'DST'].map((q) => [q, picker(of([q]), w, rand)]));
-  const flex = nba ? null : picker(of(FLEX_POS), w, rand), any = picker(all, w, rand);
-  const cptW = picker(all, (i) => w(i) * Math.max(0.5, pool[i].proj), rand);
+  const flex = nba ? null : picker(of(FLEX_POS), w, rand), split = type === 'showdown' && pool.some((p) => p.mvp > 0); // captain ownership is known
+  const share = (i, own) => (w(i) / Math.max(0.05, pool[i].ownV)) * Math.max(0.01, own), any = picker(all, split ? (i) => share(i, pool[i].ownV - (pool[i].mvp ?? 0)) : w, rand);
+  const cptW = picker(all, split ? (i) => share(i, pool[i].mvp ?? 0) : (i) => w(i) * Math.max(0.5, pool[i].proj), rand);
   const mates = new Map(of(['QB']).map((q) => {
     const c = all.filter((i) => pool[i].team === pool[q].team && ['WR', 'TE'].includes(pool[i].pos));
     return [q, c.length ? picker(c, w, rand) : null];

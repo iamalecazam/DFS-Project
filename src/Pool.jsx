@@ -20,7 +20,7 @@ const COL = {
 const PAGE = 60;
 const BASIS = { proj: 'Projection', l5: 'Last 5 games average', l10: 'Last 10 games average', szn: 'Season average' };
 
-export default function Pool({ sport, players, mode, type, patchPlayer, setPlayers }) {
+export default function Pool({ sport, players, mode, type, patchPlayer, setPlayers, takeOwnership }) {
   const [pos, setPos] = useState('All'), [q, setQ] = useState(''), [game, setGame] = useState('');
   const [sort, setSort] = useState(['proj', -1]), [all, setAll] = useState(false), [note, setNote] = useState(''), [full, setFull] = useState(false);
   const dlg = useRef(null), area = useRef(null);
@@ -35,10 +35,11 @@ export default function Pool({ sport, players, mode, type, patchPlayer, setPlaye
   const th = (k, label, title) => <th aria-sort={sort[0] === k ? (sort[1] > 0 ? 'ascending' : 'descending') : undefined}><button type="button" title={title} onClick={() => setSort(sort[0] === k ? [k, -sort[1]] : [k, k === 'name' ? 1 : -1])}>{label}{sort[0] === k ? (sort[1] > 0 ? ' ↑' : ' ↓') : ''}</button></th>;
   const apply = (text) => {
     try {
+      if (takeOwnership(text)) { dlg.current.close(); area.current.value = ''; setNote(''); return; }
       const r = importProjections(text, players);
       if (!r.matched) throw new Error('No names matched this slate. Check that the file is for the same games.');
       const patch = new Map(r.players.map((p) => [p.id, p]));
-      setPlayers((ps) => ps.map((p) => { const n = patch.get(p.id); return { ...p, proj: n.proj, floor: n.floor, ceil: n.ceil, own: n.own }; }));
+      setPlayers((ps) => ps.map((p) => { const n = patch.get(p.id); return { ...p, proj: n.proj, floor: n.floor, ceil: n.ceil, own: n.own, mvp: n.mvp }; }));
       setNote(`Updated ${r.matched} players.${r.missed.length ? ` ${r.missed.length} names were not on this slate: ${r.missed.slice(0, 5).join(', ')}${r.missed.length > 5 ? '…' : ''}` : ''}`);
       dlg.current.close(); area.current.value = '';
     } catch (e) { setNote(e.message); }
@@ -72,7 +73,7 @@ export default function Pool({ sport, players, mode, type, patchPlayer, setPlaye
               <td>{money(p.salary)}</td>
               <td><Num label={`Projection for ${p.name}`} value={p.proj} onSave={(v) => patchPlayer(p.id, { proj: v ?? 0, floor: null, ceil: null, boost: null })} /></td>
               {extra.map((k) => <td key={k} className={k === 'lev' ? (p.lev > 2 ? 'up' : p.lev < -2 ? 'down' : '') : k}>{COL[k].show(COL[k].get(p))}</td>)}
-              {!cash && <td><Num label={`Ownership for ${p.name}`} max={100} value={p.own} placeholder={f1(p.ownV)} onSave={(v) => patchPlayer(p.id, { own: v })} /></td>}
+              {!cash && <td><Num label={`Ownership for ${p.name}`} max={100} value={p.own} placeholder={f1(p.ownV)} onSave={(v) => patchPlayer(p.id, { own: v, mvp: null })} /></td>}
               {!cash && full && <td><Num label={`Minimum exposure for ${p.name}`} max={100} value={p.minExp} placeholder="0" onSave={(v) => patchPlayer(p.id, { minExp: v })} /></td>}
               {!cash && full && <td><Num label={`Maximum exposure for ${p.name}`} max={100} value={p.maxExp} placeholder="–" onSave={(v) => patchPlayer(p.id, { maxExp: v })} /></td>}
             </tr>))}</tbody>
