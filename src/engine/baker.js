@@ -10,6 +10,8 @@ export const BAKER = {
   nba: { lows: 1, projPct: 80, ownPct: 70, late: 3 }, // top 20% by projection, less popular than 30% of the field
 };
 const MAYBE = ['Q', 'QUESTIONABLE', 'GTD', 'DTD'];
+// A hard ownership limit on guessed ownership mostly blocks pairs of stars, so NBA only gets one once real numbers are in.
+export const realOwn = (players) => players.filter((p) => p.own != null && !p.out).length >= 8;
 const lateBonus = 0.25; // points; breaks ties towards players who can still be swapped
 
 // Players in later games: at least half an hour after the first start, or marked by the user when the file has no times.
@@ -30,7 +32,7 @@ export function bakerRules({ site, players, pool, n, best }) {
     : MAYBE.includes(p.status) && n > 1 ? Math.ceil(n / 2) : Infinity); // questionable players: build for both outcomes
   return {
     lows: r.lows, late, lateMin: late.size ? r.late : 0, noTimes: nba && !late.size && new Set(pool.map((p) => p.game)).size > 1,
-    minProj: field.length ? (nba ? Math.min(at(proj, r.projPct), best) : best - r.near) : 0, maxOwn: field.length ? at(own, r.ownPct) : 0,
+    minProj: field.length ? (nba ? Math.min(at(proj, r.projPct), best) : best - r.near) : 0, maxOwn: field.length && (!nba || realOwn(players)) ? at(own, r.ownPct) : 0,
     bonus: (p) => (late.has(p.id) ? lateBonus : 0), cap,
     grade: (l, byId) => {
       const ps = l.ids.map((id) => byId.get(id));

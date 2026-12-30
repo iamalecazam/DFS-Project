@@ -44,7 +44,7 @@ published descriptions, not a real template. There are no stacking rules for NBA
 A switch that adds tournament rules Alex Baker (Awesemo) has shared publicly. It is not made or endorsed by Baker.
 
 - **NFL:** at least two receivers with the QB, within 10 points of the best possible projection, at least three players under 10% owned, total ownership below the field's most popular 5% of lineups, and about 20% of lineups at most per QB.
-- **NBA:** projection in the top 20% of the field, less popular than 30% of it, at least one player under 10% owned, and three players in later games for late swap. FanDuel files have no times, so tap the later games in Settings.
+- **NBA:** projection in the top 20% of the field, less popular than 30% of it (only once real ownership is imported for at least 8 players), at least one player under 10% owned, and three players in later games for late swap. FanDuel files have no times, so tap the later games in Settings.
 - **Both:** questionable players go in half the lineups at most. A rule that cannot be met is dropped and reported; projection is dropped last.
 
 "The field" is the app's own simulated field, not real entries. The three-low-owned rule applies Baker's "one lower-owned player for every two popular plays" to nine spots, and 10% is the app's cutoff.
