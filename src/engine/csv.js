@@ -142,10 +142,38 @@ export function importProjections(text, players) {
     if (OUT.has(p.news)) Object.assign(v, { status: p.news, out: p.out }); // the news monitor knows more than the file
     else if (r.status != null && OUT.has(p.status) && !OUT.has(r.status)) v.out = false; // cleared to play since the last import
     for (const k of ['proj', 'floor', 'ceil', 'own']) if (r[k] != null) v[k] = r[k];
+    if (v.own != null) v.mvp = null; // it belonged to the ownership being replaced
     if (v.proj != null) { v.floor ??= null; v.ceil ??= null; v.boost = null; } // old ranges no longer fit a new projection
     patch.set(p.id, v);
   }
   return { players: players.map((p) => (patch.has(p.id) ? { ...p, ...patch.get(p.id) } : p)), matched: patch.size, missed };
+}
+
+// Ownership by contest (STAT-API's CSV): one row per player and contest, with captain and flex shares apart in a single game.
+// `goal` is cash, single, mid or mass; the closest contest in the file is used.
+const OWN_COLS = ['totalpct', 'ownershippct', 'ownpct', 'projectedownershippct', 'projectedownership', 'ownership', 'own', 'pct'];
+const tierTop = (t) => { const x = /([\d.]+)(k?)\+?$/i.exec(t ?? ''); return x ? x[1] * (x[2] ? 1000 : 1) : 0; };
+export function readOwnership(text, goal) {
+  const rows = parseCsv(text), head = (rows[0] ?? []).map(colKey), at = (...names) => names.map((n) => head.indexOf(n)).find((i) => i >= 0) ?? -1;
+  const contest = at('contestid'), name = at('name', 'playername', 'player'), own = at(...OWN_COLS), cpt = at('captainpct');
+  if (contest < 0 || name < 0 || own < 0) return null;
+  const col = (r, ...names) => r[at(...names)] ?? '', groups = new Map();
+  rows.slice(1).forEach((r) => { const k = col(r, 'contestid'); if (r[name]) groups.set(k, [...(groups.get(k) ?? []), r]); });
+  const kind = (r) => (/^cash/.test(col(r, 'kind') || col(r, 'group')) ? 'cash' : 'gpp'), single = (r) => /single/i.test(col(r, 'entrytype') || col(r, 'contestname'));
+  const fit = ([r]) => (kind(r) === (goal === 'cash' ? 'cash' : 'gpp') ? 1e9 : 0) + (goal !== 'cash' && single(r) === (goal === 'single') ? 1e8 : 0)
+    + (goal === 'mass' && /150 Entries/i.test(col(r, 'contestname')) || goal === 'mid' && /\b20 Entries/i.test(col(r, 'contestname')) ? 1e7 : 0) + Math.min(9e6, tierTop(col(r, 'sizetier')));
+  const best = [...groups.values()].sort((a, b) => fit(b) - fit(a))[0];
+  if (!best) return null;
+  return {
+    contest: col(best[0], 'contestname'), type: cpt >= 0 ? 'showdown' : 'classic',
+    recs: best.map((r) => ({ id: '', name: r[name], team: teamKey(col(r, 'team')), pos: posOf(col(r, 'position', 'pos')), salary: toNum(col(r, 'flexsalary', 'salary')), own: toNum(r[own]), mvp: cpt >= 0 ? toNum(r[cpt]) : null })).filter((r) => r.own != null),
+  };
+}
+// Only ownership changes. `priced` counts salaries that agree, because the other site's file has the same names.
+export function applyOwnership(file, players) {
+  const find = matcher(players), patch = new Map(); let priced = 0;
+  file.recs.forEach((r) => { const p = find(r); if (p && teamKey(p.team) === r.team) { patch.set(p.id, { own: r.own, mvp: r.mvp }); priced += p.salary === r.salary; } });
+  return { players: players.map((p) => (patch.has(p.id) ? { ...p, ...patch.get(p.id) } : p)), matched: patch.size, priced };
 }
 
 // A projections file with salaries and matchups (such as Daily Fantasy Fuel's) is a whole slate by itself,
@@ -187,9 +215,9 @@ export function carryOver(from, to, again = false) {
     if (!o) return p;
     n++;
     if (o.salary === p.salary) ids.set(o.id, p.id);
-    const { proj, floor, ceil, own, alts, total, implied, lock, minExp, maxExp, news, newsOut, boost, late } = o;
+    const { proj, floor, ceil, own, mvp, alts, total, implied, lock, minExp, maxExp, news, newsOut, boost, late } = o;
     const game = !hasMatchup(p) && o.game ? { game: o.game, opp: o.opp, start: o.start } : {}; // DraftKings drops the matchup once a game starts
-    return { ...p, ...game, proj, floor, ceil, own, alts, total, implied, lock, minExp, maxExp, news, newsOut, boost, ...(late ? { late } : {}), ...health(o, p, again) };
+    return { ...p, ...game, proj, floor, ceil, own, ...(mvp != null ? { mvp } : {}), alts, total, implied, lock, minExp, maxExp, news, newsOut, boost, ...(late ? { late } : {}), ...health(o, p, again) };
   });
   return { players, matched: n, ids };
 }

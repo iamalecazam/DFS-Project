@@ -14,11 +14,13 @@ npm run build    # writes dist/index.html, one self-contained file you can open 
 
 ## Use it
 
-1. Download a projections CSV from [Daily Fantasy Fuel](https://www.dailyfantasyfuel.com/nfl/projections/) (DraftKings or FanDuel tab, full slate, no filters) and press **Import slate**. It brings projections, ownership, injuries and betting lines.
+1. Download a projections CSV from [Daily Fantasy Fuel](https://www.dailyfantasyfuel.com/nfl/projections/) (DraftKings or FanDuel tab, full slate, no filters) and press **Import slate**. It brings projections, injuries and betting lines, plus ownership when Daily Fantasy Fuel has filled it in.
 2. Download the player list from your contest page on DraftKings (`DKSalaries.csv`) or FanDuel and import it the same way. It adds the IDs that uploads need, and your projections carry over. Either order works. On an iPhone, where Daily Fantasy Fuel's CSV button does not work, use the bookmark described in the import window and paste the rows. Any other CSV with `Name` and `Proj` columns goes through **Import projections**.
 3. Pick **Cash** or **GPP** and a preset, adjust the rules, and build.
 4. Check **Optimal rate** for players who are in the best lineup more often than they are owned.
 5. Run the **Contest sim**, keep the best lineups, and download the upload file. Its name starts with `new-` for new entries, or `edit-` when it replaces lineups you already entered.
+
+Ownership can also come from a STAT-API contest ownership CSV, imported the same way after the slate is loaded. The app uses the contest in the file closest to your build (150-max, 20-max, single entry or cash), so import it again after switching. Projections are not changed. Its data is for personal use, so keep it out of this repository.
 
 The slate shown before you import anything is invented.
 
