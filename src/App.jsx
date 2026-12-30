@@ -124,7 +124,7 @@ export default function App() {
     const tries = [slateKey, ...Object.keys(st.slates)].filter((k) => st.slates[k]?.name && k.endsWith(`-${f.type}`)).map((k) => ({ k, ...applyOwnership(f, st.slates[k].players) }));
     const hit = tries.find((x) => x.matched >= Math.min(5, f.recs.length) && x.matched >= f.recs.length * 0.6 && x.priced >= x.matched * 0.6);
     if (!hit) throw new Error(tries.some((x) => x.matched >= f.recs.length * 0.6) ? 'These players match your slate but the salaries do not, so this ownership is probably for the other site. Nothing was changed.'
-      : `This is an ownership file. Load the player list for the same ${f.type === 'showdown' ? 'single game' : 'slate'} first, then add this. Nothing was changed.`);
+      : `This ownership file is for ${f.type === 'showdown' ? 'a single game' : 'a main slate'} with ${f.recs.slice(0, 3).map((x) => x.name).join(', ')}${f.recs.length > 3 ? ` and ${f.recs.length - 3} more` : ''}. That does not match a ${f.type === 'showdown' ? 'single game' : 'main slate'} you have loaded. If it is the right file, load that player list first. Nothing was changed.`);
     set((o) => ({ ...(hit.k === slateKey ? {} : { sport: hit.k.startsWith('nba-') ? 'nba' : 'nfl', siteKey: hit.k.includes('dk-') ? 'dk' : 'fd', type: f.type }), slates: { ...o.slates, [hit.k]: { ...o.slates[hit.k], players: hit.players } } }));
     setTab('players');
     setMsg({ text: `Added ownership for ${hit.matched} players${f.contest ? ` from ${f.contest}` : ''}. Projections were not changed.${lineups.length ? ' Build again to use it.' : ''}` });

@@ -151,22 +151,23 @@ export function importProjections(text, players) {
 
 // Ownership by contest (STAT-API's CSV): one row per player and contest, with captain and flex shares apart in a single game.
 // `goal` is cash, single, mid or mass; the closest contest in the file is used.
-const OWN_COLS = ['totalpct', 'ownershippct', 'ownpct', 'projectedownershippct', 'projectedownership', 'ownership', 'own', 'pct'];
+const OWN_COLS = ['totalpct', 'ownershippct', 'ownpct', 'projectedownershippct', 'projectedownership', 'ownership', 'own', 'pct', 'flexpct'];
 const tierTop = (t) => { const x = /([\d.]+)(k?)\+?$/i.exec(t ?? ''); return x ? x[1] * (x[2] ? 1000 : 1) : 0; };
 export function readOwnership(text, goal) {
   const rows = parseCsv(text), head = (rows[0] ?? []).map(colKey), at = (...names) => names.map((n) => head.indexOf(n)).find((i) => i >= 0) ?? -1;
-  const contest = at('contestid'), name = at('name', 'playername', 'player'), own = at(...OWN_COLS), cpt = at('captainpct');
+  const contest = at('contestid'), name = at('name', 'playername', 'player'), own = at(...OWN_COLS);
   if (contest < 0 || name < 0 || own < 0) return null;
-  const col = (r, ...names) => r[at(...names)] ?? '', groups = new Map();
+  const col = (r, ...names) => names.map((n) => r[head.indexOf(n)]).find((v) => v) ?? '', groups = new Map();
   rows.slice(1).forEach((r) => { const k = col(r, 'contestid'); if (r[name]) groups.set(k, [...(groups.get(k) ?? []), r]); });
   const kind = (r) => (/^cash/.test(col(r, 'kind') || col(r, 'group')) ? 'cash' : 'gpp'), single = (r) => /single/i.test(col(r, 'entrytype') || col(r, 'contestname'));
   const fit = ([r]) => (kind(r) === (goal === 'cash' ? 'cash' : 'gpp') ? 1e9 : 0) + (goal !== 'cash' && single(r) === (goal === 'single') ? 1e8 : 0)
     + (goal === 'mass' && /150 Entries/i.test(col(r, 'contestname')) || goal === 'mid' && /\b20 Entries/i.test(col(r, 'contestname')) ? 1e7 : 0) + Math.min(9e6, tierTop(col(r, 'sizetier')));
   const best = [...groups.values()].sort((a, b) => fit(b) - fit(a))[0];
   if (!best) return null;
+  const seats = best.some((r) => toNum(col(r, 'captainpct')) > 0); // a full slate may carry the captain columns empty
   return {
-    contest: col(best[0], 'contestname'), type: cpt >= 0 ? 'showdown' : 'classic',
-    recs: best.map((r) => ({ id: '', name: r[name], team: teamKey(col(r, 'team')), pos: posOf(col(r, 'position', 'pos')), salary: toNum(col(r, 'flexsalary', 'salary')), own: toNum(r[own]), mvp: cpt >= 0 ? toNum(r[cpt]) : null })).filter((r) => r.own != null),
+    contest: col(best[0], 'contestname'), type: seats ? 'showdown' : 'classic',
+    recs: best.map((r) => ({ id: '', name: r[name], team: teamKey(col(r, 'team')), pos: posOf(col(r, 'position', 'pos')), salary: toNum(col(r, 'flexsalary', 'salary')), own: toNum(col(r, ...OWN_COLS)), mvp: seats ? toNum(col(r, 'captainpct')) : null })).filter((r) => r.own != null),
   };
 }
 // Only ownership changes. `priced` counts salaries that agree, because the other site's file has the same names.

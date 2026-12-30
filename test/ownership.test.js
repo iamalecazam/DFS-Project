@@ -18,6 +18,13 @@ test('contest ownership uses the contest closest to the build', () => {
     [['Double Up', 'showdown', 1, 12, 2], ['Squib (Single Entry)', 'showdown', 1, 13, 3], ['Snap (20 Entries Max)', 'showdown', 1, 14, 4], ['Punt (150 Entries Max)', 'showdown', 1, 15, 5]]);
   assert.equal(readOwnership('Name,Proj,Own\nA Bee,20,5', 'mass'), null);
 });
+test('a main slate file with empty captain columns is not taken for a single game', () => {
+  const ps = [{ name: 'A Bee', team: 'DAL', pos: 'SF', salary: 9000 }], blank = file(ps).split('\n').map((l, i) => { if (!i) return l; const c = l.split(','); c[11] = ''; c[13] = ''; return c.join(','); });
+  const total = readOwnership(blank.join('\n'), 'mass'), flex = readOwnership(blank.map((l, i) => (i ? l.replace(/[^,]*$/, '') : l)).join('\n'), 'mass');
+  assert.deepEqual([total, flex].map((r) => [r.type, r.recs[0].own, r.recs[0].mvp, r.recs[0].salary]), [['classic', 15, null, 9000], ['classic', 10, null, 9000]]);
+  const plain = readOwnership('contest_id,contest_name,name,team,position,salary,ownership_pct\n5,Punt (150 Entries Max),A Bee,DAL,SF/PF,9000,31.5', 'mass');
+  assert.deepEqual([plain.type, plain.recs[0].own, plain.recs[0].salary], ['classic', 31.5, 9000]);
+});
 test('ownership leaves projections alone, matches defenses by team and shows when salaries differ', () => {
   const ps = [{ id: '1', name: 'A Bee Jr.', team: 'CIN', pos: 'QB', salary: 9000, proj: 20 }, { id: '2', name: 'Bengals', team: 'CIN', pos: 'DST', salary: 5000, proj: 7 }, { id: '3', name: 'C Dee', team: 'BAL', pos: 'WR', salary: 4000, proj: 5, own: 3 }];
   const f = readOwnership(file([{ name: 'A Bee', team: 'CIN', pos: 'QB', salary: 9000 }, { name: 'Cincinnati Bengals', team: 'CIN', pos: 'DST', salary: 5100 }]), 'mass');
