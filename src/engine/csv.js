@@ -220,9 +220,9 @@ export function carryOver(from, to, again = false) {
     if (!o) return p;
     n++;
     if (o.salary === p.salary) ids.set(o.id, p.id);
-    const { proj, floor, ceil, own, mvp, alts, total, implied, lock, minExp, maxExp, news, newsOut, boost, late } = o;
+    const { proj, floor, ceil, own, mvp, alts, total, implied, lock, minExp, maxExp, news, newsOut, boost, kept, late } = o;
     const game = !hasMatchup(p) && o.game ? { game: o.game, opp: o.opp, start: o.start } : {}; // DraftKings drops the matchup once a game starts
-    return { ...p, ...game, proj, floor, ceil, own, ...(mvp != null ? { mvp } : {}), alts, total, implied, lock, minExp, maxExp, news, newsOut, boost, ...(late ? { late } : {}), ...health(o, p, again) };
+    return { ...p, ...game, proj, floor, ceil, own, ...(mvp != null ? { mvp } : {}), alts, total, implied, lock, minExp, maxExp, news, newsOut, boost, ...(kept ? { kept } : {}), ...(late ? { late } : {}), ...health(o, p, again) };
   });
   return { players, matched: n, ids };
 }

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { boosts, isFresh } from './engine/news.js';
+import { boosts, cuts, isFresh } from './engine/news.js';
 import { nameKey, teamKey } from './engine/csv.js';
 import { f1 } from './lib.js';
 
@@ -32,6 +32,9 @@ export default function News({ sport, news, state, players, real, patchPlayer })
             {p && isFresh(news, sport) && boosts(players, it).map((b) => (
               <p className="gain" key={b.id}><span><b>{b.name}</b> {f1(b.from)} → <b className="up">{f1(b.to)}</b></span>
                 <button type="button" onClick={() => patchPlayer(b.id, b.used ? { proj: b.from, boost: null, floor: null, ceil: null } : { proj: b.to, boost: { from: b.from }, floor: null, ceil: null })}>{b.used ? 'Undo' : 'Raise projection'}</button></p>))}
+            {p && isFresh(news, sport) && cuts(players, it).map((b) => (
+              <p className="gain" key={b.id}><span><b>{b.name}</b> {sport === 'nba' ? 'could lose minutes:' : 'could lose work:'} {f1(b.from)} → <b className="down">{f1(b.to)}</b></span>
+                <button type="button" onClick={() => patchPlayer(b.id, b.used ? { proj: b.from, boost: null, floor: null, ceil: null } : { proj: b.to, boost: { from: b.from }, floor: null, ceil: null })}>{b.used ? 'Undo' : 'Lower projection'}</button></p>))}
           </div>
         </div>))}</div>
       <p className="note">Players who are out, doubtful, suspended or on IR are excluded from builds automatically. You can put one back in the player table. Suggested projections are rough estimates of how work shifts, so check them against the news.</p>

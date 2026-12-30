@@ -32,3 +32,17 @@ export function boosts(players, item) {
     return to - base >= 1 ? [{ id: q.id, name: q.name, from: base, to, used: !!q.boost }] : [];
   });
 }
+
+// The other direction: a player who is back takes work from the ones who covered (`loses` in the news).
+// `kept` holds the returning player's name once the user has decided to leave the covering player in.
+export function cuts(players, item) {
+  const p = item.status === 'ACTIVE' ? find(players, item.name, item.team) : null;
+  if (!p || p.out) return [];
+  return (item.loses ?? []).slice(0, 2).flatMap((name, i) => {
+    const q = find(players, name, item.team);
+    if (!q || q.out || q.id === p.id) return [];
+    const from = q.boost?.from ?? q.proj;
+    const to = +(p.pos === 'QB' ? 0 : Math.max(from * 0.4, from - p.proj * ((p.elig ? HOOPS_SHARE : SHARE[p.pos])?.[i] ?? 0))).toFixed(1);
+    return from >= 5 && from - to >= 1 ? [{ id: q.id, name: q.name, back: p.name, from, to, used: !!q.boost && q.proj < from, kept: q.kept === p.name }] : [];
+  });
+}

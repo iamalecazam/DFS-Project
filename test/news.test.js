@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyNews, boosts, isFresh } from '../src/engine/news.js';
+import { applyNews, boosts, cuts, isFresh } from '../src/engine/news.js';
 import { importProjections } from '../src/engine/csv.js';
 
 const pool = () => [
@@ -37,4 +37,14 @@ test('news goes stale after three days', () => {
   assert.equal(isFresh({ checkedAt: '2026-12-26T12:00:00Z' }, 'nfl', now), true);
   assert.equal(isFresh({ checkedAt: '2026-12-20T12:00:00Z' }, 'nfl', now), false);
   assert.equal(isFresh(null, 'nfl', now), false);
+});
+test('a returning player lowers whoever covered, unless the user keeps them', () => {
+  const ps = [{ id: 'd', name: 'Jalen Duren', team: 'DET', pos: 'C', elig: ['C'], proj: 24 }, { id: 'r', name: 'Paul Reed', team: 'DET', pos: 'C', elig: ['C'], proj: 29 }, { id: 'x', name: 'Bench Guy', team: 'DET', pos: 'C', elig: ['C'], proj: 2 }];
+  const it = { name: 'Jalen Duren', team: 'DET', status: 'ACTIVE', loses: ['Paul Reed', 'Bench Guy'] };
+  assert.deepEqual(cuts(ps, it), [{ id: 'r', name: 'Paul Reed', back: 'Jalen Duren', from: 29, to: 23, used: false, kept: false }]);
+  const but = (patch, i = 1) => ps.map((p, k) => (k === i ? { ...p, ...patch } : p));
+  assert.equal(cuts(but({ kept: 'Jalen Duren' }), it)[0].kept, true);
+  assert.deepEqual(cuts(but({ proj: 23, boost: { from: 29 } }), it).map((c) => [c.from, c.to, c.used]), [[29, 23, true]]);
+  assert.equal(cuts(but({ proj: 33, boost: { from: 29 } }), it)[0].used, false); // raised earlier while the starter was out
+  assert.deepEqual([cuts(but({ out: true }), it), cuts(but({ out: true }, 0), it), cuts(ps, { ...it, status: 'QUESTIONABLE' }), cuts(ps, { ...it, loses: undefined })], [[], [], [], []]);
 });

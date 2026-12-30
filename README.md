@@ -163,4 +163,4 @@ Initial Release
 
 The News tab shows a document, `news/latest` for NFL or `news/nba` for NBA, that a scheduled Claude task writes to the hosted page's database. It is not available
 when the page runs from a file. `src/engine/news.js` excludes players who are out and estimates how their work shifts to the
-players behind them. Those shares are rules of thumb, not fitted to results.
+players behind them. It also warns when a player who is back (`ACTIVE` with a `loses` list) takes work from someone in your lineups. Those shares are rules of thumb, not fitted to results.
