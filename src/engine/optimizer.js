@@ -234,7 +234,7 @@ export async function optimize({ highs, site, type, players, s: chosen, onProgre
   }
   if (bent.size) {
     const worst = Math.max(...bent.keys()), total = [...bent.values()].reduce((a, x) => a + x, 0);
-    notes.push(`${total} of ${lineups.length} lineups could not meet every Sharp mode rule on this slate, so some go without ${BAKER_DROPS.slice(0, worst).filter(([key]) => key !== 'late' || baker.lateMin).map(([, label]) => label).join(' or ')}.`);
+    notes.push(`${total} of ${lineups.length} lineups could not meet every Sharp mode rule on this slate, so some go without ${BAKER_DROPS.slice(0, worst).filter(([key]) => (key !== 'late' || baker.lateMin) && (key !== 'maxOwn' || baker.maxOwn)).map(([, label]) => label).join(' or ')}.`);
   }
   if (baker?.noTimes && lineups.length) notes.push('This file has no game times. Open Settings and tap the games that start later, so Sharp mode can keep three spots open for late swap.');
   const short = pool.filter((p) => (used.get(p.id) ?? 0) < minOf(p) && lineups.length === n);

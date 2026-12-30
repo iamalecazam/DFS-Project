@@ -4,7 +4,7 @@ import { presetsFor, siteOf } from '../src/engine/rules.js';
 import { derive } from '../src/engine/stats.js';
 import { sampleSlate } from '../src/engine/sample.js';
 import { optimize } from '../src/engine/optimizer.js';
-import { lateIds } from '../src/engine/baker.js';
+import { lateIds, bakerRules } from '../src/engine/baker.js';
 import { highs } from './helpers.js';
 
 const build = async (sport, k, edit = (p) => p, extra = {}) => {
@@ -30,7 +30,8 @@ for (const k of ['dk', 'fd']) {
   test(`${k} NBA Sharp mode keeps later games open and grades against the field`, async () => {
     const games = [...new Set(sampleSlate(k, 'classic', 'nba').map((p) => p.game))], tip = Date.UTC(2026, 11, 28, 19);
     const edit = (p) => (k === 'dk' ? { ...p, start: tip + (games.indexOf(p.game) >= games.length / 2 ? 9e6 : 0) } : { ...p, start: 0, late: games.indexOf(p.game) >= games.length / 2 });
-    const { lineups, by, notes, players } = await build('nba', k, edit), late = lateIds(players);
+    const site = siteOf('nba', k), est = new Map(derive(sampleSlate(k, 'classic', 'nba'), site, 'classic').map((p) => [p.id, p.ownV]));
+    const { lineups, by, notes, players } = await build('nba', k, (p) => ({ ...edit(p), own: est.get(p.id) })), late = lateIds(players);
     assert.equal(lineups.length, 10); assert.deepEqual(notes, []);
     lineups.forEach((l) => { assert.ok(l.ids.filter((id) => late.has(id)).length >= 3); assert.ok(l.ids.some((id) => by.get(id).ownV < 10)); assert.ok(l.fit.proj >= 79 && l.fit.own >= 29); });
   });
@@ -46,4 +47,10 @@ test('questionable players go in half the lineups at most, and missing game time
 test('Sharp mode rules that cannot be met are dropped and reported', async () => {
   const r = await build('nfl', 'fd', (p) => ({ ...p, own: 50 }), { count: 2 });
   assert.equal(r.lineups.length, 2); assert.match(r.notes.join(), /2 of 2 lineups could not meet every Sharp mode rule/);
+});
+test('NBA total ownership is only limited once real ownership is imported', () => {
+  const site = siteOf('nba', 'fd'), raw = sampleSlate('fd', 'classic', 'nba'), top = [...raw].sort((a, b) => b.proj - a.proj).slice(0, 8).map((p) => p.id);
+  const limit = (ps) => { const players = derive(ps, site, 'classic'); return bakerRules({ site, players, pool: players, n: 20, best: 400 }).maxOwn; };
+  assert.equal(limit(raw), 0);
+  assert.ok(limit(raw.map((p) => (top.includes(p.id) ? { ...p, own: 25 } : p))) > 0);
 });

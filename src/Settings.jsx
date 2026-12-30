@@ -1,5 +1,5 @@
 import { posText, rosterSize } from './engine/rules.js';
-import { LOW_OWN } from './engine/baker.js';
+import { LOW_OWN, realOwn } from './engine/baker.js';
 import { money } from './lib.js';
 
 // Always lists the current value, even when it is not one of the usual choices.
@@ -46,7 +46,7 @@ function Baker({ nfl, players, late }) {
   return (
     <div className="baker"><b>Sharp mode is on</b>
       <ul>{(nfl ? ['At least two receivers with your QB', 'Within 10 points of the best possible projection', `At least three players under ${LOW_OWN}% owned`, 'Less popular than the most popular 5% of lineups', 'No QB in more than about 20% of lineups']
-        : ['Projection in the top 20% of the field', `At least one player under ${LOW_OWN}% owned`, 'Less popular than at least 30% of the field', 'At least three players in later games, for late swap']).map((t) => <li key={t}>{t}</li>)}<li>Questionable players in half your lineups at most</li></ul>
+        : ['Projection in the top 20% of the field', `At least one player under ${LOW_OWN}% owned`, realOwn(players) ? 'Less popular than at least 30% of the field' : 'No total ownership limit yet: ownership here is estimated, so import real numbers to turn it on', 'At least three players in later games, for late swap']).map((t) => <li key={t}>{t}</li>)}<li>Questionable players in half your lineups at most</li></ul>
       {!nfl && !timed && <><p>This file has no game times. Tap the games that start later:</p><div className="chips">{[...games.keys()].sort().map((g) => <button key={g} type="button" aria-pressed={!!games.get(g).late} onClick={() => late(g)}>{g.replace('-', ' / ')}</button>)}</div></>}
       <small>From rules Alex Baker has shared publicly. Not made or endorsed by Baker.</small>
     </div>
