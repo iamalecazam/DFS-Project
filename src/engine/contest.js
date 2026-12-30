@@ -7,7 +7,7 @@ export const CONTESTS = {
   fifty: { label: '50/50', mode: 'cash', size: 100, paid: 0.5, flat: 1.8 },
   h2h: { label: 'Head-to-head', mode: 'cash', size: 2, paid: 0.5, flat: 1.8 },
   se: { label: 'Single entry GPP', mode: 'gpp', size: 1000, paid: 0.22, first: 0.12, min: 1.8, rake: 0.15 },
-  mid: { label: '20-max GPP', mode: 'gpp', size: 3000, paid: 0.22, first: 0.15, min: 1.8, rake: 0.15 },
+  mid: { label: '25-max GPP', mode: 'gpp', size: 3000, paid: 0.22, first: 0.15, min: 1.8, rake: 0.15 },
   mass: { label: 'Large-field GPP', mode: 'gpp', size: 8000, paid: 0.21, first: 0.2, min: 1.6, rake: 0.16 },
 };
 

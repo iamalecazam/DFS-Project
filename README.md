@@ -20,7 +20,7 @@ npm run build    # writes dist/index.html, one self-contained file you can open 
 4. Check **Optimal rate** for players who are in the best lineup more often than they are owned.
 5. Run the **Contest sim**, keep the best lineups, and download the upload file. Its name starts with `new-` for new entries, or `edit-` when it replaces lineups you already entered.
 
-Ownership can also come from a STAT-API contest ownership CSV, imported the same way after the slate is loaded. The app uses the contest in the file closest to your build (150-max, 20-max, single entry or cash), so import it again after switching. Projections are not changed. Its data is for personal use, so keep it out of this repository.
+Ownership can also come from a STAT-API contest ownership CSV (a full single game, or the free top 10 of a main slate), imported the same way after the slate is loaded. The app uses the contest in the file closest to your build (150-max, 25-max, single entry or cash), so import it again after switching. Projections are not changed. Its data is for personal use, so keep it out of this repository.
 
 The slate shown before you import anything is invented.
 
@@ -30,7 +30,7 @@ The slate shown before you import anything is invented.
 | Lineups | 1 to 3 by default | 1, 20 or 150 presets |
 | Stacks | Optional | QB stack, bring-back, optional second game |
 | Variety | Off | Correlated randomness, exposure limits, unique players |
-| Simulator | Double-up, 50/50, head-to-head | Single entry, 20-max, large field |
+| Simulator | Double-up, 50/50, head-to-head | Single entry, 25-max, large field |
 
 ## NBA
 
@@ -163,4 +163,4 @@ Initial Release
 
 The News tab shows a document, `news/latest` for NFL or `news/nba` for NBA, that a scheduled Claude task writes to the hosted page's database. It is not available
 when the page runs from a file. `src/engine/news.js` excludes players who are out and estimates how their work shifts to the
-players behind them. Those shares are rules of thumb, not fitted to results.
+players behind them. It also warns when a player who is back (`ACTIVE` with a `loses` list) takes work from someone in your lineups. Those shares are rules of thumb, not fitted to results.

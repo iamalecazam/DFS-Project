@@ -64,14 +64,14 @@ export function importSalaries(text) {
       if (/CPT/.test(slot)) { type = 'showdown'; players.set(key, { ...players.get(key), cptId: g('ID') }); continue; }
       players.set(key, {
         ...players.get(key), id: g('ID'), name: g('Name'), pos: posOf(g('Position')), elig: eligOf(g('Position')), team,
-        opp: teams.find((x) => x !== team) ?? '', game: teams.length ? matchup : team, start: startOf(info), ...(/in progress|final/i.test(info) ? { live: true } : {}), salary, proj: toNum(g('AvgPointsPerGame')) ?? 0, avg: toNum(g('AvgPointsPerGame')) ?? 0,
+        opp: teams.find((x) => x !== team) ?? '', game: teams.length ? matchup : team, start: startOf(info), ...(/in progress|final/i.test(info) ? { live: true } : {}), salary, proj: toNum(g('AvgPointsPerGame')) ?? 0, avg: toNum(g('AvgPointsPerGame')) ?? 0, listed: '',
       });
     } else {
       const status = g('Injury Indicator').toUpperCase(), pos = posOf(g('Position'));
       if (/MVP/i.test(g('Roster Position'))) type = 'showdown';
       players.set(g('Id') || g('ID'), {
         id: g('Id') || g('ID'), name: g('Nickname') || `${g('First Name')} ${g('Last Name')}`.trim(), pos, elig: eligOf(g('Position')),
-        team: g('Team'), opp: g('Opponent'), game: g('Game'), start: 0, salary, proj: toNum(g('FPPG')) ?? 0, avg: toNum(g('FPPG')) ?? 0, status, out: OUT.has(status),
+        team: g('Team'), opp: g('Opponent'), game: g('Game'), start: 0, salary, proj: toNum(g('FPPG')) ?? 0, avg: toNum(g('FPPG')) ?? 0, status, listed: status, out: OUT.has(status),
       });
     }
   }
@@ -141,6 +141,7 @@ export function importProjections(text, players) {
     const v = extras(r, form);
     if (OUT.has(p.news)) Object.assign(v, { status: p.news, out: p.out }); // the news monitor knows more than the file
     else if (r.status != null && OUT.has(p.status) && !OUT.has(r.status)) v.out = false; // cleared to play since the last import
+    if (r.status === '' && p.listed && !OUT.has(p.listed) && !OUT.has(p.news)) v.status = p.listed; // a blank does not undo the site's own Questionable tag
     for (const k of ['proj', 'floor', 'ceil', 'own']) if (r[k] != null) v[k] = r[k];
     if (v.own != null) v.mvp = null; // it belonged to the ownership being replaced
     if (v.proj != null) { v.floor ??= null; v.ceil ??= null; v.boost = null; } // old ranges no longer fit a new projection
@@ -151,22 +152,23 @@ export function importProjections(text, players) {
 
 // Ownership by contest (STAT-API's CSV): one row per player and contest, with captain and flex shares apart in a single game.
 // `goal` is cash, single, mid or mass; the closest contest in the file is used.
-const OWN_COLS = ['totalpct', 'ownershippct', 'ownpct', 'projectedownershippct', 'projectedownership', 'ownership', 'own', 'pct'];
+const OWN_COLS = ['totalpct', 'ownershippct', 'ownpct', 'projectedownershippct', 'projectedownership', 'ownership', 'own', 'pct', 'flexpct'];
 const tierTop = (t) => { const x = /([\d.]+)(k?)\+?$/i.exec(t ?? ''); return x ? x[1] * (x[2] ? 1000 : 1) : 0; };
 export function readOwnership(text, goal) {
   const rows = parseCsv(text), head = (rows[0] ?? []).map(colKey), at = (...names) => names.map((n) => head.indexOf(n)).find((i) => i >= 0) ?? -1;
-  const contest = at('contestid'), name = at('name', 'playername', 'player'), own = at(...OWN_COLS), cpt = at('captainpct');
+  const contest = at('contestid'), name = at('name', 'playername', 'player'), own = at(...OWN_COLS);
   if (contest < 0 || name < 0 || own < 0) return null;
-  const col = (r, ...names) => r[at(...names)] ?? '', groups = new Map();
+  const col = (r, ...names) => names.map((n) => r[head.indexOf(n)]).find((v) => v) ?? '', groups = new Map();
   rows.slice(1).forEach((r) => { const k = col(r, 'contestid'); if (r[name]) groups.set(k, [...(groups.get(k) ?? []), r]); });
   const kind = (r) => (/^cash/.test(col(r, 'kind') || col(r, 'group')) ? 'cash' : 'gpp'), single = (r) => /single/i.test(col(r, 'entrytype') || col(r, 'contestname'));
   const fit = ([r]) => (kind(r) === (goal === 'cash' ? 'cash' : 'gpp') ? 1e9 : 0) + (goal !== 'cash' && single(r) === (goal === 'single') ? 1e8 : 0)
-    + (goal === 'mass' && /150 Entries/i.test(col(r, 'contestname')) || goal === 'mid' && /\b20 Entries/i.test(col(r, 'contestname')) ? 1e7 : 0) + Math.min(9e6, tierTop(col(r, 'sizetier')));
+    + (goal === 'mass' && /150 Entries/i.test(col(r, 'contestname')) || goal === 'mid' && /\b2[05] Entries/i.test(col(r, 'contestname')) ? 1e7 : 0) + Math.min(9e6, tierTop(col(r, 'sizetier')));
   const best = [...groups.values()].sort((a, b) => fit(b) - fit(a))[0];
   if (!best) return null;
+  const seats = best.some((r) => toNum(col(r, 'captainpct')) > 0); // a full slate may carry the captain columns empty
   return {
-    contest: col(best[0], 'contestname'), type: cpt >= 0 ? 'showdown' : 'classic',
-    recs: best.map((r) => ({ id: '', name: r[name], team: teamKey(col(r, 'team')), pos: posOf(col(r, 'position', 'pos')), salary: toNum(col(r, 'flexsalary', 'salary')), own: toNum(r[own]), mvp: cpt >= 0 ? toNum(r[cpt]) : null })).filter((r) => r.own != null),
+    contest: col(best[0], 'contestname'), type: seats ? 'showdown' : 'classic',
+    recs: best.map((r) => ({ id: '', name: r[name], team: teamKey(col(r, 'team')), pos: posOf(col(r, 'position', 'pos')), salary: toNum(col(r, 'flexsalary', 'salary')), own: toNum(col(r, ...OWN_COLS)), mvp: seats ? toNum(col(r, 'captainpct')) : null })).filter((r) => r.own != null),
   };
 }
 // Only ownership changes. `priced` counts salaries that agree, because the other site's file has the same names.
@@ -201,12 +203,15 @@ export function importSlate(text) {
 }
 const hasMatchup = (p) => /[@-]/.test(p.game);
 // Keep projections and edits when the site's own salary file (with IDs) replaces a slate without them.
-// `again` means the same slate's file was loaded a second time. Its injury list is then the newest word, except where the news monitor or the user stepped in.
+// `again` means the same slate's file was loaded a second time. The site is often slow to list injuries, so a blank there says nothing new:
+// only a change in the site's own list (`listed`) overrides what the projections, the news monitor or the user said.
 export const sameSlate = (from, to) => { const had = new Set(from.map((p) => p.id)); return to.filter((p) => had.has(p.id)).length >= to.length * 0.8; };
 const health = (o, p, again) => {
   if (!again || o.news != null) return { status: o.status || p.status, out: o.out || p.out };
-  const was = OUT.has(o.status), is = OUT.has(p.status);
-  return { status: p.status, out: was && is ? o.out : is || (!was && o.out) };
+  const was = OUT.has(o.status), is = OUT.has(p.status), before = o.listed ?? (o.alts ? '' : o.status ?? ''); // slates saved earlier have no `listed`
+  if (is) return { status: p.status, out: was ? o.out : true };
+  if (was) return OUT.has(before) ? { status: p.status, out: false } : { status: o.status, out: o.out };
+  return { status: (p.status ?? '') !== before ? p.status : o.status, out: o.out };
 };
 export function carryOver(from, to, again = false) {
   const find = matcher(from), ids = new Map(); let n = 0;
@@ -215,9 +220,9 @@ export function carryOver(from, to, again = false) {
     if (!o) return p;
     n++;
     if (o.salary === p.salary) ids.set(o.id, p.id);
-    const { proj, floor, ceil, own, mvp, alts, total, implied, lock, minExp, maxExp, news, newsOut, boost, late } = o;
+    const { proj, floor, ceil, own, mvp, alts, total, implied, lock, minExp, maxExp, news, newsOut, boost, kept, late } = o;
     const game = !hasMatchup(p) && o.game ? { game: o.game, opp: o.opp, start: o.start } : {}; // DraftKings drops the matchup once a game starts
-    return { ...p, ...game, proj, floor, ceil, own, ...(mvp != null ? { mvp } : {}), alts, total, implied, lock, minExp, maxExp, news, newsOut, boost, ...(late ? { late } : {}), ...health(o, p, again) };
+    return { ...p, ...game, proj, floor, ceil, own, ...(mvp != null ? { mvp } : {}), alts, total, implied, lock, minExp, maxExp, news, newsOut, boost, ...(kept ? { kept } : {}), ...(late ? { late } : {}), ...health(o, p, again) };
   });
   return { players, matched: n, ids };
 }

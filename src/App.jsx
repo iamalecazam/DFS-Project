@@ -5,7 +5,7 @@ import { sampleSlate } from './engine/sample.js';
 import { nameKey, teamKey, importSlate, importProjections, readOwnership, applyOwnership, onlyAverages, coversGame, sameSlate, carryOver, withIds, uploadName, exportUpload } from './engine/csv.js';
 import { easternNow, started, lineupsFromEntries, mostEntries, fillEntries } from './engine/lateswap.js';
 import { bookmark } from './bookmarklet.js';
-import { applyNews, isFresh } from './engine/news.js';
+import { applyNews, cuts, isFresh } from './engine/news.js';
 import { watchNews, loadState, saveState, runJob, cancelJob, saveFile } from './lib.js';
 import Settings from './Settings.jsx';
 import News from './News.jsx';
@@ -77,6 +77,9 @@ export default function App() {
   const entered = !!lineups.length && lineups.every((l) => l.entry); // loaded from the site's own entries file
   const gone = [...new Set(lineups.flatMap((l) => l.ids))].map((id) => byId.get(id)).filter((p) => p?.newsOut && p.out && !(live && started(p, now)));
   const hit = lineups.filter((l) => l.ids.some((id) => gone.some((p) => p.id === id))).length;
+  // Healthy players in these lineups who covered for someone now back. The news also covers players the user already dealt with.
+  const eased = slate?.name && lineups.length && isFresh(news.data, sport) ? (news.data.items ?? []).flatMap((it) => cuts(players, it)).filter((c) => !c.used && !c.kept && !started(byId.get(c.id), now))
+    .map((c) => ({ ...c, n: lineups.filter((l) => l.ids.includes(c.id)).length })).filter((c) => c.n) : [];
   const alerts = players.filter((p) => p.newsOut && p.out && p.proj >= 5).length;
   const parked = st.builds[`${buildKey}-entries`]?.lineups ?? []; // entered lineups set aside while building new ones
   const park = () => { setMsg(null); set((o) => ({ builds: { ...o.builds, [`${buildKey}-entries`]: { lineups }, [buildKey]: { lineups: [] } } })); };
@@ -104,7 +107,7 @@ export default function App() {
       if (window.innerWidth <= 860) setTimeout(() => document.querySelector('nav').scrollIntoView(), 50); // stacked layout: jump to the results
     }
   }));
-  const lateSwap = (how) => start('Finding swaps', 'swap', { s, lineups, how, now: easternNow() }, (r) => {
+  const lateSwap = (how, pool = players) => start('Finding swaps', 'swap', { s, lineups, how, now: easternNow(), players: pool }, (r) => {
     setBuild({ lineups: r.lineups, before: lineups });
     const stuck = r.stuck ? ` ${r.stuck} could not be fixed under ${site.name}'s rules, so they were left alone.` : '';
     setMsg({ text: `${r.changed ? `Changed ${r.changed} of ${lineups.length} lineups. ${entered ? `Now press Download upload file and upload it under ${siteKey === 'dk' ? 'Edit Entries on DraftKings' : 'CSV Edit on FanDuel'} before those games start.` : `Enter the changes on ${site.name} before those games start.`}` : 'No swaps needed.'}${stuck}`, bad: !!r.stuck });
@@ -124,7 +127,7 @@ export default function App() {
     const tries = [slateKey, ...Object.keys(st.slates)].filter((k) => st.slates[k]?.name && k.endsWith(`-${f.type}`)).map((k) => ({ k, ...applyOwnership(f, st.slates[k].players) }));
     const hit = tries.find((x) => x.matched >= Math.min(5, f.recs.length) && x.matched >= f.recs.length * 0.6 && x.priced >= x.matched * 0.6);
     if (!hit) throw new Error(tries.some((x) => x.matched >= f.recs.length * 0.6) ? 'These players match your slate but the salaries do not, so this ownership is probably for the other site. Nothing was changed.'
-      : `This is an ownership file. Load the player list for the same ${f.type === 'showdown' ? 'single game' : 'slate'} first, then add this. Nothing was changed.`);
+      : `This ownership file is for ${f.type === 'showdown' ? 'a single game' : 'a main slate'} with ${f.recs.slice(0, 3).map((x) => x.name).join(', ')}${f.recs.length > 3 ? ` and ${f.recs.length - 3} more` : ''}. That does not match a ${f.type === 'showdown' ? 'single game' : 'main slate'} you have loaded. If it is the right file, load that player list first. Nothing was changed.`);
     set((o) => ({ ...(hit.k === slateKey ? {} : { sport: hit.k.startsWith('nba-') ? 'nba' : 'nfl', siteKey: hit.k.includes('dk-') ? 'dk' : 'fd', type: f.type }), slates: { ...o.slates, [hit.k]: { ...o.slates[hit.k], players: hit.players } } }));
     setTab('players');
     setMsg({ text: `Added ownership for ${hit.matched} players${f.contest ? ` from ${f.contest}` : ''}. Projections were not changed.${lineups.length ? ' Build again to use it.' : ''}` });
@@ -264,6 +267,9 @@ export default function App() {
           {msg && <p className={msg.bad ? 'msg bad' : 'msg'} role={msg.bad ? 'alert' : 'status'}>{msg.text}<button type="button" aria-label="Dismiss" onClick={() => setMsg(null)}>×</button></p>}
           {averages && <p className="msg avgs"><span><b>These are season averages, not projections for today.</b> Players with a new role are rated far too low. Import today&apos;s projections before you build.</span><button type="button" onClick={() => { setBad(''); dlg.current.showModal(); }}>Import</button></p>}
           {hit > 0 && <p className="msg bad" role="alert">{hit} of your {lineups.length} lineups use {gone.map((p) => p.name).join(', ')}, now out.{!canSwap && live ? null : canSwap && (live || entered) ? <button type="button" onClick={() => lateSwap('out')}>{live ? 'Late swap' : 'Replace them'}</button> : <button type="button" onClick={optimize}>Rebuild</button>}</p>}
+          {eased.map((c) => <p className="msg part" role="alert" key={c.id}><span><b>{c.back} is back,</b> so {c.name} could lose {nba ? 'minutes' : 'work'}. {c.n} of your {lineups.length} lineups use {c.name}.</span>
+            {canSwap && <button type="button" disabled={!!job} onClick={() => { const next = players.map((p) => (p.id === c.id ? { ...p, out: true, lock: false } : p)); patchPlayer(c.id, { out: true, lock: false }); lateSwap('out', next); }}>Swap out</button>}
+            <button type="button" onClick={() => patchPlayer(c.id, { kept: c.back })}>Keep</button></p>)}
           {tab === 'lineups' && !job && (entered ? <p className="msg part"><span>These are your {lineups.length} entered lineups.</span><button type="button" onClick={park}>Build new ones instead</button></p>
             : !!parked.length && <p className="msg part"><span>Your {parked.length} entered lineups are set aside. Injury alerts here do not cover them.</span><button type="button" onClick={unpark}>Go back to them</button></p>)}
           {tab === 'news' && <News key={`${slateKey}-${!!slate?.name}`} {...{ sport, news: news.data, state: news.state, players, real: !!slate?.name, patchPlayer }} />}

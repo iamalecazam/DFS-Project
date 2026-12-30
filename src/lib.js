@@ -1,7 +1,9 @@
 import EngineWorker from './worker.js?worker&inline';
 
 const KEY = 'dfs-experience-v1'; // the app's old name, kept so saved slates and lineups still load
-export const loadState = () => { try { return JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { return {}; } };
+// The 25-max preset used to be 20-max, so settings saved under the old name move over.
+const upgrade = ({ settings, ...o }) => ({ ...o, ...(settings ? { settings: Object.fromEntries(Object.entries(settings).map(([k, v]) => [k, v.label === '20-max' ? { ...v, label: '25-max', count: v.count === 20 ? 25 : v.count } : v])) } : {}) });
+export const loadState = () => { try { return upgrade(JSON.parse(localStorage.getItem(KEY)) ?? {}); } catch { return {}; } };
 export const saveState = (s) => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* private mode or full: carry on without saving */ } };
 
 // Follows the news document the scheduled monitor writes. Reports (news, state), where state explains a missing document.
