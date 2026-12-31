@@ -133,6 +133,14 @@ function matcher(players) {
     return byId.get(r.id) ?? (hits.length > 1 ? hits.find((x) => teamKey(x.team) === r.team && (!r.pos || x.pos === r.pos)) ?? hits.find((x) => teamKey(x.team) === r.team) : hits[0]);
   };
 }
+// A full projections file goes down to players projected near zero, so anyone it leaves out is not expected to play, and their
+// season average would make them look like a bargain. A short file, or one without their team or position, says nothing about them.
+function dropUnlisted(players, listed) {
+  const deep = new Map(), seen = new Set(), dropped = [];
+  for (const p of players) if (listed.has(p.id) && p.proj > 0) { const k = teamKey(p.team); seen.add(p.pos); deep.set(k, [...(deep.get(k) ?? []), p.proj]); }
+  const gone = (p) => !listed.has(p.id) && p.avg > 0 && p.proj === p.avg && seen.has(p.pos) && (deep.get(teamKey(p.team)) ?? []).filter((x) => x < p.avg).length >= 3;
+  return { players: players.map((p) => { if (!gone(p)) return p; if (!p.out) dropped.push(p.name); return { ...p, proj: 0, floor: null, ceil: null, boost: null }; }), dropped };
+}
 export function importProjections(text, players) {
   const { recs, form } = readProjections(text), find = matcher(players), patch = new Map(), missed = [];
   for (const r of recs) {
@@ -147,7 +155,7 @@ export function importProjections(text, players) {
     if (v.proj != null) { v.floor ??= null; v.ceil ??= null; v.boost = null; } // old ranges no longer fit a new projection
     patch.set(p.id, v);
   }
-  return { players: players.map((p) => (patch.has(p.id) ? { ...p, ...patch.get(p.id) } : p)), matched: patch.size, missed };
+  return { matched: patch.size, missed, ...dropUnlisted(players.map((p) => (patch.has(p.id) ? { ...p, ...patch.get(p.id) } : p)), patch) };
 }
 
 // Ownership by contest (STAT-API's CSV): one row per player and contest, with captain and flex shares apart in a single game.
@@ -214,17 +222,17 @@ const health = (o, p, again) => {
   return { status: (p.status ?? '') !== before ? p.status : o.status, out: o.out };
 };
 export function carryOver(from, to, again = false) {
-  const find = matcher(from), ids = new Map(); let n = 0;
+  const find = matcher(from), ids = new Map(), listed = new Set(); let n = 0;
   const players = to.map((p) => {
     const o = find({ ...p, id: null, team: teamKey(p.team) });
     if (!o) return p;
-    n++;
+    n++; listed.add(p.id);
     if (o.salary === p.salary) ids.set(o.id, p.id);
     const { proj, floor, ceil, own, mvp, alts, total, implied, lock, minExp, maxExp, news, newsOut, boost, kept, late } = o;
     const game = !hasMatchup(p) && o.game ? { game: o.game, opp: o.opp, start: o.start } : {}; // DraftKings drops the matchup once a game starts
     return { ...p, ...game, proj, floor, ceil, own, ...(mvp != null ? { mvp } : {}), alts, total, implied, lock, minExp, maxExp, news, newsOut, boost, ...(kept ? { kept } : {}), ...(late ? { late } : {}), ...health(o, p, again) };
   });
-  return { players, matched: n, ids };
+  return { ...(onlyAverages(from) ? { players, dropped: [] } : dropUnlisted(players, listed)), matched: n, ids };
 }
 // Put the site's IDs into lineups that were built without them. Lineups with an unmatched or repriced player are dropped.
 export const withIds = (lineups, ids) => lineups.filter((l) => l.ids.every((i) => ids.has(i))).map((l) => {

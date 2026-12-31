@@ -114,6 +114,8 @@ export function lineupsFromEntries(entries, players, site, type = 'classic') {
 
 // Puts freshly built lineups into entries that already exist. Every contest gets the build from the top.
 const contestOf = (e) => e.info[(e.head ?? []).findIndex((c) => /^contest[ _]?id$/i.test(c))] ?? '';
+const nameOf = (e) => e.info[(e.head ?? []).findIndex((c) => /^contest[ _]?name$/i.test(c))] ?? e.info[1] ?? '';
+export const contestsIn = (lineups) => { const m = new Map(); lineups.forEach(({ entry }) => { const k = contestOf(entry), c = m.get(k) ?? { id: k, name: nameOf(entry), n: 0 }; c.n++; m.set(k, c); }); return [...m.values()]; };
 export const mostEntries = (lineups) => { const n = {}; lineups.forEach((l) => { const c = contestOf(l.entry); n[c] = (n[c] ?? 0) + 1; }); return Math.max(...Object.values(n)); };
 export function fillEntries(entered, built) {
   const n = {};

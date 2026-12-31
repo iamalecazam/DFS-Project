@@ -6,6 +6,16 @@ export const MAX_AGE = { nfl: 3 * 864e5, nba: 0.75 * 864e5 }; // older news coul
 export const isFresh = (news, sport = 'nfl', now = Date.now()) => !!news && now - Date.parse(news.checkedAt) < MAX_AGE[sport];
 const find = (players, name, team) => players.find((p) => nameKey(p.name) === nameKey(name ?? '') && teamKey(p.team) === teamKey(team));
 
+// An NFL week ends early Tuesday. Someone ruled out before then missed last week's game, which says little about the next one,
+// so they count as questionable until a newer check. Long-term statuses such as IR carry over.
+export function thisWeek(news, sport = 'nfl', now = Date.now()) {
+  if (!news || sport !== 'nfl') return news;
+  const day = new Date(now - 36e6), tuesday = Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() - ((day.getUTCDay() + 5) % 7)) + 36e6; // 10:00 UTC
+  if (Date.parse(news.checkedAt) >= tuesday) return news;
+  return { ...news, lastWeek: true, items: (news.items ?? []).map((it) => (it.status === 'OUT' || it.status === 'DOUBTFUL'
+    ? { ...it, status: 'QUESTIONABLE', note: `${it.status === 'OUT' ? 'Out' : 'Doubtful'} as of last week's news, so check for an update. ${it.note ?? ''}`.trim() } : it)) };
+}
+
 // Each status change is applied once, so a player the user puts back in stays in until their status changes again.
 export function applyNews(players, items) {
   const patch = new Map();
@@ -14,6 +24,11 @@ export function applyNews(players, items) {
     if (!p || p.news === code) continue;
     const out = OUT.has(code), was = OUT.has(p.news);
     patch.set(p.id, { news: code, status: code, ...(out ? { out: true, lock: false, newsOut: !p.out || !!p.newsOut } : was ? { out: false, newsOut: false } : {}) });
+  }
+  // Checks only list players with news, so someone the news took out who is no longer on the list is healthy again.
+  if (items.length) for (const p of players) if (p.newsOut && OUT.has(p.news) && !items.some((it) => it.name && teamKey(it.team) === teamKey(p.team) && nameKey(it.name) === nameKey(p.name))) {
+    const status = p.listed ?? '';
+    patch.set(p.id, { news: '', status, out: OUT.has(status), newsOut: false });
   }
   return patch.size ? players.map((p) => (patch.has(p.id) ? { ...p, ...patch.get(p.id) } : p)) : players;
 }
@@ -45,4 +60,25 @@ export function cuts(players, item) {
     const to = +(p.pos === 'QB' ? 0 : Math.max(from * 0.4, from - p.proj * ((p.elig ? HOOPS_SHARE : SHARE[p.pos])?.[i] ?? 0))).toFixed(1);
     return from >= 5 && from - to >= 1 ? [{ id: q.id, name: q.name, back: p.name, from, to, used: !!q.boost && q.proj < from, kept: q.kept === p.name }] : [];
   });
+}
+
+// NBA stars shoot more when another star sits. Projections can lag this, so it starts from the season average and only
+// suggests a raise when the projection is below the result. Rules of thumb, not fitted to data: each of the two best
+// teammates left gains 8% of what the missing stars average, up to 15% of their own average.
+const STAR = 30, GAIN = 0.08, MOST = 0.15, RECENT = 4 * 864e5;
+const usual = (p) => p.avg || p.alts?.szn || 0;
+export function starBoosts(players, items, now = Date.now()) {
+  const teams = new Map();
+  for (const it of items) {
+    if (!OUT.has(CODE[it.status]) || !(now - Date.parse(it.at) < RECENT)) continue; // out for longer: teammates' averages already show it
+    const p = find(players, it.name, it.team);
+    if (p?.elig && p.out && usual(p) >= STAR) { const k = teamKey(p.team); if (!teams.get(k)?.includes(p)) teams.set(k, [...(teams.get(k) ?? []), p]); }
+  }
+  return [...teams].flatMap(([team, gone]) => players.filter((p) => teamKey(p.team) === team && !p.out && usual(p) >= 25).sort((a, b) => usual(b) - usual(a)).slice(0, 2).flatMap((q) => {
+    const used = !!q.boost?.star;
+    if (q.boost && !used) return [];
+    const from = used ? q.boost.from : q.proj, avg = usual(q);
+    const to = +(avg + Math.min(avg * MOST, GAIN * gone.reduce((a, p) => a + usual(p), 0))).toFixed(1);
+    return from >= avg * 0.9 && to - from >= 1.5 ? [{ id: q.id, name: q.name, gone: gone.map((p) => p.name), from, to, used }] : []; // projected below their average usually means limited minutes
+  }));
 }

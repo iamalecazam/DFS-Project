@@ -40,7 +40,7 @@ export default function Pool({ sport, players, mode, type, patchPlayer, setPlaye
       if (!r.matched) throw new Error('No names matched this slate. Check that the file is for the same games.');
       const patch = new Map(r.players.map((p) => [p.id, p]));
       setPlayers((ps) => ps.map((p) => { const n = patch.get(p.id); return { ...p, proj: n.proj, floor: n.floor, ceil: n.ceil, own: n.own, mvp: n.mvp }; }));
-      setNote(`Updated ${r.matched} players.${r.missed.length ? ` ${r.missed.length} names were not on this slate: ${r.missed.slice(0, 5).join(', ')}${r.missed.length > 5 ? '…' : ''}` : ''}`);
+      setNote(`Updated ${r.matched} players.${r.missed.length ? ` ${r.missed.length} names were not on this slate: ${r.missed.slice(0, 5).join(', ')}${r.missed.length > 5 ? '…' : ''}` : ''}${r.dropped.length ? ` Not in the file, so now projected at 0: ${r.dropped.slice(0, 5).join(', ')}${r.dropped.length > 5 ? '…' : ''}.` : ''}`);
       dlg.current.close(); area.current.value = '';
     } catch (e) { setNote(e.message); }
   };

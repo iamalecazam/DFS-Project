@@ -3,9 +3,9 @@ import { SPORTS, siteOf, presetsFor } from './engine/rules.js';
 import { derive } from './engine/stats.js';
 import { sampleSlate } from './engine/sample.js';
 import { nameKey, teamKey, importSlate, importProjections, readOwnership, applyOwnership, onlyAverages, coversGame, sameSlate, carryOver, withIds, uploadName, exportUpload } from './engine/csv.js';
-import { easternNow, started, lineupsFromEntries, mostEntries, fillEntries } from './engine/lateswap.js';
+import { easternNow, started, lineupsFromEntries, contestsIn, mostEntries, fillEntries } from './engine/lateswap.js';
 import { bookmark } from './bookmarklet.js';
-import { applyNews, cuts, isFresh } from './engine/news.js';
+import { applyNews, cuts, isFresh, starBoosts, thisWeek } from './engine/news.js';
 import { watchNews, loadState, saveState, runJob, cancelJob, saveFile } from './lib.js';
 import Settings from './Settings.jsx';
 import News from './News.jsx';
@@ -64,7 +64,7 @@ export default function App() {
   });
   const patchPlayer = (id, patch) => setPlayers((ps) => ps.map((p) => (p.id === id ? { ...p, ...patch } : p)));
   const [feed, setNews] = useState({}), news = feed.sport === sport ? feed : { data: null, state: 'loading' };
-  useEffect(() => watchNews(sport, (data, state) => setNews((o) => ({ sport, data: data ?? (o.sport === sport ? o.data : null), state }))), [sport]);
+  useEffect(() => watchNews(sport, (data, state) => setNews((o) => ({ sport, data: thisWeek(data, sport) ?? (o.sport === sport ? o.data : null), state }))), [sport]);
   useEffect(() => { // only real slates: the sample's players are invented
     if (!slate?.name || !isFresh(news.data, sport)) return;
     const next = applyNews(slate.players, news.data.items ?? []);
@@ -75,12 +75,14 @@ export default function App() {
   const canSwap = type === 'classic' && !!slate?.name;
   const live = !!slate?.name && players.some((p) => started(p, now));
   const entered = !!lineups.length && lineups.every((l) => l.entry); // loaded from the site's own entries file
+  const contests = entered ? contestsIn(lineups) : [];
   const gone = [...new Set(lineups.flatMap((l) => l.ids))].map((id) => byId.get(id)).filter((p) => p?.newsOut && p.out && !(live && started(p, now)));
   const hit = lineups.filter((l) => l.ids.some((id) => gone.some((p) => p.id === id))).length;
   // Healthy players in these lineups who covered for someone now back. The news also covers players the user already dealt with.
   const eased = slate?.name && lineups.length && isFresh(news.data, sport) ? (news.data.items ?? []).flatMap((it) => cuts(players, it)).filter((c) => !c.used && !c.kept && !started(byId.get(c.id), now))
     .map((c) => ({ ...c, n: lineups.filter((l) => l.ids.includes(c.id)).length })).filter((c) => c.n) : [];
-  const alerts = players.filter((p) => p.newsOut && p.out && p.proj >= 5).length;
+  const stars = slate?.name && nba && isFresh(news.data, sport) ? starBoosts(players, news.data.items ?? []).filter((b) => !started(byId.get(b.id), now)) : [];
+  const alerts = players.filter((p) => p.newsOut && p.out && p.proj >= 5).length + stars.filter((b) => !b.used).length;
   const parked = st.builds[`${buildKey}-entries`]?.lineups ?? []; // entered lineups set aside while building new ones
   const park = () => { setMsg(null); set((o) => ({ builds: { ...o.builds, [`${buildKey}-entries`]: { lineups }, [buildKey]: { lineups: [] } } })); };
   const unpark = () => { setMsg(null); set((o) => ({ builds: { ...o.builds, [`${buildKey}-entries`]: { lineups: [] }, [buildKey]: { lineups: parked } } })); };
@@ -134,6 +136,7 @@ export default function App() {
     return true;
   };
 
+  const leftOut = (names) => (names.length ? ` The file leaves out ${names.slice(0, 4).join(', ')}${names.length > 4 ? ` and ${names.length - 4} more` : ''}, so ${names.length > 1 ? 'they are' : 'that player is'} now projected at 0.` : '');
   // Returns true once a slate (or fresh projections for the loaded one) is in place.
   const loadSlate = (text, label) => {
     try {
@@ -143,7 +146,7 @@ export default function App() {
         const m = importProjections(text, slate.players), few = m.matched < slate.players.length / 3;
         const rest = m.players.filter((p) => p.avg > 0 && p.proj === p.avg && !p.out).sort((a, b) => b.proj - a.proj);
         setPlayers(() => m.players); setTab('players');
-        setMsg({ text: `Updated projections for ${m.matched} players in this single game. Other games on that page were left out.${few ? ' That is a short list, so check that you are logged in to Daily Fantasy Fuel.' : ''}${rest.length ? ` Still on a season average: ${rest.slice(0, 4).map((p) => p.name).join(', ')}${rest.length > 4 ? ` and ${rest.length - 4} more` : ''}.` : ''}`, bad: few });
+        setMsg({ text: `Updated projections for ${m.matched} players in this single game. Other games on that page were left out.${few ? ' That is a short list, so check that you are logged in to Daily Fantasy Fuel.' : ''}${rest.length ? ` Still on a season average: ${rest.slice(0, 4).map((p) => p.name).join(', ')}${rest.length > 4 ? ` and ${rest.length - 4} more` : ''}.` : ''}${leftOut(m.dropped)}`, bad: few });
         return true;
       }
       let kept = {}, info = `Loaded ${r.players.length} ${SPORTS[r.sport].name} players for ${siteName}. `;
@@ -156,7 +159,7 @@ export default function App() {
           const file = new Map(r.players.map((p) => [p.id, p])), had = new Set(old.players.map((p) => p.id));
           if (old.noIds) m.players = [...m.players.map((p) => (file.get(p.id)?.elig ? { ...p, elig: file.get(p.id).elig } : p)), ...r.players.filter((p) => !had.has(p.id))];
           set((o) => ({ sport: r.sport, siteKey: r.site, type: r.type, slates: { ...o.slates, [key]: { ...old, players: m.players } } }));
-          setTab('players'); setMsg({ text: `Updated projections for ${m.matched} players on your loaded ${siteName} slate.` });
+          setTab('players'); setMsg({ text: `Updated projections for ${m.matched} players on your loaded ${siteName} slate.${leftOut(m.dropped)}` });
           return true;
         }
         if (!old.noIds && r.type === 'classic' && r.players.length <= 30) throw new Error(`That page only had ${r.players.length} players, so nothing was changed. Daily Fantasy Fuel shows the full list after you log in. Log in there, reload the projections page, then copy it again.`);
@@ -171,7 +174,7 @@ export default function App() {
           kept = Object.fromEntries(Object.entries(st.builds).filter(([k]) => k.startsWith(key)).map(([k, b]) => [k, { lineups: withIds(b.lineups, c.ids) }]).filter(([, b]) => b.lineups.length));
           const n = Object.values(kept).reduce((a, b) => a + b.lineups.length, 0);
           if (again) info += plain ? "Projections are still each player's season average, so add your own before you enter a contest." : `This is the slate you already had, so your projections${n ? ` and ${n} lineups` : ''} were kept.`;
-          else info += `Projections carried over for ${c.matched} of them. ${n ? `Your ${n} lineups now have upload IDs, so download them again.` : 'Build your lineups again to get an upload file.'}`;
+          else info += `Projections carried over for ${c.matched} of them.${leftOut(c.dropped)} ${n ? `Your ${n} lineups now have upload IDs, so download them again.` : 'Build your lineups again to get an upload file.'}`;
         }
         else info += "Projections start as each player's season average, so add your own before you enter a contest.";
         if (entries.length) {
@@ -270,9 +273,11 @@ export default function App() {
           {eased.map((c) => <p className="msg part" role="alert" key={c.id}><span><b>{c.back} is back,</b> so {c.name} could lose {nba ? 'minutes' : 'work'}. {c.n} of your {lineups.length} lineups use {c.name}.</span>
             {canSwap && <button type="button" disabled={!!job} onClick={() => { const next = players.map((p) => (p.id === c.id ? { ...p, out: true, lock: false } : p)); patchPlayer(c.id, { out: true, lock: false }); lateSwap('out', next); }}>Swap out</button>}
             <button type="button" onClick={() => patchPlayer(c.id, { kept: c.back })}>Keep</button></p>)}
-          {tab === 'lineups' && !job && (entered ? <p className="msg part"><span>These are your {lineups.length} entered lineups.</span><button type="button" onClick={park}>Build new ones instead</button></p>
+          {tab === 'lineups' && !job && (entered ? <div className="msg part contests"><div><p>These are your {lineups.length} entered lineups in {contests.length === 1 ? '1 contest' : `${contests.length} contests`}.</p>
+            <ul>{contests.map((c) => <li key={c.id}><span>{c.name || 'Unnamed contest'}</span><b>{c.n} {c.n === 1 ? 'entry' : 'entries'}</b></li>)}</ul>
+            <small>Is a contest missing? Changes here will not reach it. Download a new {siteKey === 'dk' ? 'Edit Entries' : 'CSV Edit'} file from {site.name} and import it again.</small></div><button type="button" onClick={park}>Build new ones instead</button></div>
             : !!parked.length && <p className="msg part"><span>Your {parked.length} entered lineups are set aside. Injury alerts here do not cover them.</span><button type="button" onClick={unpark}>Go back to them</button></p>)}
-          {tab === 'news' && <News key={`${slateKey}-${!!slate?.name}`} {...{ sport, news: news.data, state: news.state, players, real: !!slate?.name, patchPlayer }} />}
+          {tab === 'news' && <News key={`${slateKey}-${!!slate?.name}`} {...{ sport, news: news.data, state: news.state, players, real: !!slate?.name, patchPlayer, stars }} />}
           {tab === 'players' && <Pool key={slateKey} {...{ sport, players, mode, type, patchPlayer, setPlayers, takeOwnership }} />}
           {!['players', 'news', 'optimals'].includes(tab) && !lineups.length && <p className="empty">No {mode === 'cash' ? 'cash' : 'GPP'} lineups yet. Press Build and they will show up here.</p>}
           {tab === 'lineups' && !!lineups.length && <Lineups {...{ lineups, byId, site, now, late: canSwap ? { players, siteKey, run: lateSwap, mark: (g) => setPlayers((ps) => { const on = ps.some((p) => p.game === g && p.live); return ps.map((p) => (p.game === g ? { ...p, live: !on } : p)); }), busy: !!job, undo: build.before && (() => { setBuild({ lineups: build.before }); setMsg(null); }) } : null, download, copy, siteKey, noIds: !slate?.name || slate.noIds, sample: !slate?.name, sim: build.sim, remove: (key) => setBuild({ lineups: lineups.filter((l) => l.key !== key) }) }} />}

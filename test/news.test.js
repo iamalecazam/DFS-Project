@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyNews, boosts, cuts, isFresh } from '../src/engine/news.js';
+import { applyNews, boosts, cuts, isFresh, starBoosts, thisWeek } from '../src/engine/news.js';
 import { importProjections } from '../src/engine/csv.js';
 
 const pool = () => [
@@ -47,4 +47,34 @@ test('a returning player lowers whoever covered, unless the user keeps them', ()
   assert.deepEqual(cuts(but({ proj: 23, boost: { from: 29 } }), it).map((c) => [c.from, c.to, c.used]), [[29, 23, true]]);
   assert.equal(cuts(but({ proj: 33, boost: { from: 29 } }), it)[0].used, false); // raised earlier while the starter was out
   assert.deepEqual([cuts(but({ out: true }), it), cuts(but({ out: true }, 0), it), cuts(ps, { ...it, status: 'QUESTIONABLE' }), cuts(ps, { ...it, loses: undefined })], [[], [], [], []]);
+});
+test('remaining NBA stars are raised when stars sit, unless the projection already shows it', () => {
+  const now = Date.parse('2026-12-31T00:00:00Z'), at = '2026-12-30T21:00:00Z', mk = (id, name, avg, proj, more) => ({ id, name, team: 'PHI', pos: 'SF', elig: ['SF'], avg, proj, ...more });
+  const ps = [mk('e', 'Joel Embiid', 42, 0, { out: true }), mk('l', 'LeBron James', 38, 0, { out: true }), mk('m', 'Tyrese Maxey', 40, 41.5), mk('b', 'Jaylen Brown', 34, 33.5), mk('v', 'VJ Edgecombe', 32, 32), mk('x', 'Bench Guy', 10, 10)];
+  const items = [{ name: 'Joel Embiid', team: 'PHI', status: 'OUT', at }, { name: 'LeBron James', team: 'PHI', status: 'OUT', at }], but = (id, patch) => ps.map((p) => (p.id === id ? { ...p, ...patch } : p));
+  assert.deepEqual(starBoosts(ps, items, now).map((b) => [b.id, b.from, b.to, b.used]), [['m', 41.5, 46, false], ['b', 33.5, 39.1, false]]);
+  assert.deepEqual(starBoosts(ps, items, now)[0].gone, ['Joel Embiid', 'LeBron James']);
+  assert.deepEqual(starBoosts(but('m', { proj: 47 }), items, now).map((b) => b.id), ['b']); // already projected for it
+  assert.deepEqual(starBoosts(but('b', { proj: 29 }), items, now).map((b) => b.id), ['m']); // limited minutes
+  assert.deepEqual(starBoosts(but('m', { proj: 46, boost: { from: 41.5, star: true } }), items, now)[0], { id: 'm', name: 'Tyrese Maxey', gone: ['Joel Embiid', 'LeBron James'], from: 41.5, to: 46, used: true });
+  assert.deepEqual(starBoosts(ps, items.map((i) => ({ ...i, at: '2026-12-10T00:00:00Z' })), now), []); // averages already show a long absence
+  assert.deepEqual(starBoosts(ps, items.map((i) => ({ ...i, status: 'QUESTIONABLE' })), now), []);
+});
+test('a player ruled out last week is only questionable for this week, and long-term statuses stay', () => {
+  const now = Date.parse('2026-12-31T15:00:00Z'), items = [brown, { ...brown, name: 'Samaje Perine', status: 'IR' }], monday = { checkedAt: '2026-12-29T00:09:46Z', items };
+  assert.deepEqual(thisWeek(monday, 'nfl', now).items.map((i) => i.status), ['QUESTIONABLE', 'IR']);
+  const back = applyNews(applyNews(pool(), [brown]), thisWeek(monday, 'nfl', now).items);
+  assert.deepEqual([back[0].out, back[0].status, back[1].out], [false, 'Q', true]);
+  const wednesday = { checkedAt: '2026-12-30T20:00:00Z', items };
+  assert.equal(thisWeek(wednesday, 'nfl', now), wednesday);
+  for (const at of ['2026-12-28T17:00:00Z', '2026-12-29T03:00:00Z']) assert.equal(thisWeek({ checkedAt: '2026-12-27T16:00:00Z', items }, 'nfl', Date.parse(at)).lastWeek, undefined); // still the same week through Monday night
+  assert.equal(thisWeek({ checkedAt: '2026-12-29T00:09:46Z', items }, 'nfl', Date.parse('2026-12-29T14:00:00Z')).lastWeek, true);
+  assert.equal(thisWeek(monday, 'nba', now), monday);
+});
+test('a player the news took out comes back when a newer check no longer lists them', () => {
+  const ps = applyNews(pool(), [brown]), other = [{ name: 'Someone Else', team: 'CIN', status: 'OUT' }];
+  assert.deepEqual([applyNews(ps, other)[0].out, applyNews(ps, other)[0].status], [false, '']);
+  assert.equal(applyNews(ps, [])[0].out, true); // an empty check says nothing
+  const mine = pool(); mine[0].out = true; mine[0].status = 'O';
+  assert.equal(applyNews(applyNews(mine, [brown]), other)[0].out, true); // the projections had them out as well
 });
