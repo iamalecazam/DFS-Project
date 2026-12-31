@@ -136,6 +136,7 @@ export default function App() {
     return true;
   };
 
+  const leftOut = (names) => (names.length ? ` The file leaves out ${names.slice(0, 4).join(', ')}${names.length > 4 ? ` and ${names.length - 4} more` : ''}, so ${names.length > 1 ? 'they are' : 'that player is'} now projected at 0.` : '');
   // Returns true once a slate (or fresh projections for the loaded one) is in place.
   const loadSlate = (text, label) => {
     try {
@@ -145,7 +146,7 @@ export default function App() {
         const m = importProjections(text, slate.players), few = m.matched < slate.players.length / 3;
         const rest = m.players.filter((p) => p.avg > 0 && p.proj === p.avg && !p.out).sort((a, b) => b.proj - a.proj);
         setPlayers(() => m.players); setTab('players');
-        setMsg({ text: `Updated projections for ${m.matched} players in this single game. Other games on that page were left out.${few ? ' That is a short list, so check that you are logged in to Daily Fantasy Fuel.' : ''}${rest.length ? ` Still on a season average: ${rest.slice(0, 4).map((p) => p.name).join(', ')}${rest.length > 4 ? ` and ${rest.length - 4} more` : ''}.` : ''}`, bad: few });
+        setMsg({ text: `Updated projections for ${m.matched} players in this single game. Other games on that page were left out.${few ? ' That is a short list, so check that you are logged in to Daily Fantasy Fuel.' : ''}${rest.length ? ` Still on a season average: ${rest.slice(0, 4).map((p) => p.name).join(', ')}${rest.length > 4 ? ` and ${rest.length - 4} more` : ''}.` : ''}${leftOut(m.dropped)}`, bad: few });
         return true;
       }
       let kept = {}, info = `Loaded ${r.players.length} ${SPORTS[r.sport].name} players for ${siteName}. `;
@@ -158,7 +159,7 @@ export default function App() {
           const file = new Map(r.players.map((p) => [p.id, p])), had = new Set(old.players.map((p) => p.id));
           if (old.noIds) m.players = [...m.players.map((p) => (file.get(p.id)?.elig ? { ...p, elig: file.get(p.id).elig } : p)), ...r.players.filter((p) => !had.has(p.id))];
           set((o) => ({ sport: r.sport, siteKey: r.site, type: r.type, slates: { ...o.slates, [key]: { ...old, players: m.players } } }));
-          setTab('players'); setMsg({ text: `Updated projections for ${m.matched} players on your loaded ${siteName} slate.` });
+          setTab('players'); setMsg({ text: `Updated projections for ${m.matched} players on your loaded ${siteName} slate.${leftOut(m.dropped)}` });
           return true;
         }
         if (!old.noIds && r.type === 'classic' && r.players.length <= 30) throw new Error(`That page only had ${r.players.length} players, so nothing was changed. Daily Fantasy Fuel shows the full list after you log in. Log in there, reload the projections page, then copy it again.`);
@@ -173,7 +174,7 @@ export default function App() {
           kept = Object.fromEntries(Object.entries(st.builds).filter(([k]) => k.startsWith(key)).map(([k, b]) => [k, { lineups: withIds(b.lineups, c.ids) }]).filter(([, b]) => b.lineups.length));
           const n = Object.values(kept).reduce((a, b) => a + b.lineups.length, 0);
           if (again) info += plain ? "Projections are still each player's season average, so add your own before you enter a contest." : `This is the slate you already had, so your projections${n ? ` and ${n} lineups` : ''} were kept.`;
-          else info += `Projections carried over for ${c.matched} of them. ${n ? `Your ${n} lineups now have upload IDs, so download them again.` : 'Build your lineups again to get an upload file.'}`;
+          else info += `Projections carried over for ${c.matched} of them.${leftOut(c.dropped)} ${n ? `Your ${n} lineups now have upload IDs, so download them again.` : 'Build your lineups again to get an upload file.'}`;
         }
         else info += "Projections start as each player's season average, so add your own before you enter a contest.";
         if (entries.length) {
