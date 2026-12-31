@@ -20,6 +20,7 @@ export default function News({ sport, news, state, players, real, patchPlayer, s
         <small>Checked {when(news.checkedAt)}{news.week ? `, week ${news.week}` : ''}</small>
       </div>
       {!isFresh(news, sport) && <p className="msg bad">This news is too old, so it is not being applied to your slate.</p>}
+      {news.lastWeek && isFresh(news, sport) && <p className="msg bad">This news is from before this week&apos;s games. Players who were out then show as questionable until the next check.</p>}
       {news.summary && <p className="note">{news.summary}</p>}
       {!!stars.length && <div className="news"><div>
         <b className="tag">Stars</b>

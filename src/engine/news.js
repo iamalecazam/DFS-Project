@@ -6,6 +6,16 @@ export const MAX_AGE = { nfl: 3 * 864e5, nba: 0.75 * 864e5 }; // older news coul
 export const isFresh = (news, sport = 'nfl', now = Date.now()) => !!news && now - Date.parse(news.checkedAt) < MAX_AGE[sport];
 const find = (players, name, team) => players.find((p) => nameKey(p.name) === nameKey(name ?? '') && teamKey(p.team) === teamKey(team));
 
+// An NFL week ends early Tuesday. Someone ruled out before then missed last week's game, which says little about the next one,
+// so they count as questionable until a newer check. Long-term statuses such as IR carry over.
+export function thisWeek(news, sport = 'nfl', now = Date.now()) {
+  if (!news || sport !== 'nfl') return news;
+  const day = new Date(now - 36e6), tuesday = Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate() - ((day.getUTCDay() + 5) % 7)) + 36e6; // 10:00 UTC
+  if (Date.parse(news.checkedAt) >= tuesday) return news;
+  return { ...news, lastWeek: true, items: (news.items ?? []).map((it) => (it.status === 'OUT' || it.status === 'DOUBTFUL'
+    ? { ...it, status: 'QUESTIONABLE', note: `${it.status === 'OUT' ? 'Out' : 'Doubtful'} as of last week's news, so check for an update. ${it.note ?? ''}`.trim() } : it)) };
+}
+
 // Each status change is applied once, so a player the user puts back in stays in until their status changes again.
 export function applyNews(players, items) {
   const patch = new Map();
@@ -14,6 +24,11 @@ export function applyNews(players, items) {
     if (!p || p.news === code) continue;
     const out = OUT.has(code), was = OUT.has(p.news);
     patch.set(p.id, { news: code, status: code, ...(out ? { out: true, lock: false, newsOut: !p.out || !!p.newsOut } : was ? { out: false, newsOut: false } : {}) });
+  }
+  // Checks only list players with news, so someone the news took out who is no longer on the list is healthy again.
+  if (items.length) for (const p of players) if (p.newsOut && OUT.has(p.news) && !items.some((it) => it.name && teamKey(it.team) === teamKey(p.team) && nameKey(it.name) === nameKey(p.name))) {
+    const status = p.listed ?? '';
+    patch.set(p.id, { news: '', status, out: OUT.has(status), newsOut: false });
   }
   return patch.size ? players.map((p) => (patch.has(p.id) ? { ...p, ...patch.get(p.id) } : p)) : players;
 }

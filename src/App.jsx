@@ -5,7 +5,7 @@ import { sampleSlate } from './engine/sample.js';
 import { nameKey, teamKey, importSlate, importProjections, readOwnership, applyOwnership, onlyAverages, coversGame, sameSlate, carryOver, withIds, uploadName, exportUpload } from './engine/csv.js';
 import { easternNow, started, lineupsFromEntries, contestsIn, mostEntries, fillEntries } from './engine/lateswap.js';
 import { bookmark } from './bookmarklet.js';
-import { applyNews, cuts, isFresh, starBoosts } from './engine/news.js';
+import { applyNews, cuts, isFresh, starBoosts, thisWeek } from './engine/news.js';
 import { watchNews, loadState, saveState, runJob, cancelJob, saveFile } from './lib.js';
 import Settings from './Settings.jsx';
 import News from './News.jsx';
@@ -64,7 +64,7 @@ export default function App() {
   });
   const patchPlayer = (id, patch) => setPlayers((ps) => ps.map((p) => (p.id === id ? { ...p, ...patch } : p)));
   const [feed, setNews] = useState({}), news = feed.sport === sport ? feed : { data: null, state: 'loading' };
-  useEffect(() => watchNews(sport, (data, state) => setNews((o) => ({ sport, data: data ?? (o.sport === sport ? o.data : null), state }))), [sport]);
+  useEffect(() => watchNews(sport, (data, state) => setNews((o) => ({ sport, data: thisWeek(data, sport) ?? (o.sport === sport ? o.data : null), state }))), [sport]);
   useEffect(() => { // only real slates: the sample's players are invented
     if (!slate?.name || !isFresh(news.data, sport)) return;
     const next = applyNews(slate.players, news.data.items ?? []);
