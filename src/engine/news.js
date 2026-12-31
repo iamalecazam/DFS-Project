@@ -46,3 +46,24 @@ export function cuts(players, item) {
     return from >= 5 && from - to >= 1 ? [{ id: q.id, name: q.name, back: p.name, from, to, used: !!q.boost && q.proj < from, kept: q.kept === p.name }] : [];
   });
 }
+
+// NBA stars shoot more when another star sits. Projections can lag this, so it starts from the season average and only
+// suggests a raise when the projection is below the result. Rules of thumb, not fitted to data: each of the two best
+// teammates left gains 8% of what the missing stars average, up to 15% of their own average.
+const STAR = 30, GAIN = 0.08, MOST = 0.15, RECENT = 4 * 864e5;
+const usual = (p) => p.avg || p.alts?.szn || 0;
+export function starBoosts(players, items, now = Date.now()) {
+  const teams = new Map();
+  for (const it of items) {
+    if (!OUT.has(CODE[it.status]) || !(now - Date.parse(it.at) < RECENT)) continue; // out for longer: teammates' averages already show it
+    const p = find(players, it.name, it.team);
+    if (p?.elig && p.out && usual(p) >= STAR) { const k = teamKey(p.team); if (!teams.get(k)?.includes(p)) teams.set(k, [...(teams.get(k) ?? []), p]); }
+  }
+  return [...teams].flatMap(([team, gone]) => players.filter((p) => teamKey(p.team) === team && !p.out && usual(p) >= 25).sort((a, b) => usual(b) - usual(a)).slice(0, 2).flatMap((q) => {
+    const used = !!q.boost?.star;
+    if (q.boost && !used) return [];
+    const from = used ? q.boost.from : q.proj, avg = usual(q);
+    const to = +(avg + Math.min(avg * MOST, GAIN * gone.reduce((a, p) => a + usual(p), 0))).toFixed(1);
+    return from >= avg * 0.9 && to - from >= 1.5 ? [{ id: q.id, name: q.name, gone: gone.map((p) => p.name), from, to, used }] : []; // projected below their average usually means limited minutes
+  }));
+}

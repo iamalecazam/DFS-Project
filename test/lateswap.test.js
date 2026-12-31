@@ -4,7 +4,7 @@ import { siteOf, presetsFor, slotTakes } from '../src/engine/rules.js';
 import { derive } from '../src/engine/stats.js';
 import { optimize } from '../src/engine/optimizer.js';
 import { sampleSlate } from '../src/engine/sample.js';
-import { lateSwap, easternNow, started, lineupsFromEntries } from '../src/engine/lateswap.js';
+import { lateSwap, easternNow, started, lineupsFromEntries, contestsIn } from '../src/engine/lateswap.js';
 import { importSlate, exportUpload, carryOver } from '../src/engine/csv.js';
 import { highs, count } from './helpers.js';
 
@@ -92,4 +92,9 @@ test('a DraftKings entries file round-trips with its entry IDs and locked player
   assert.ok(one.startsWith('4500001,"NBA $5K Shot, Single Entry",77001,$5,') && two.startsWith('4500002,'));
   assert.equal((one.match(/\(LOCKED\)/g) ?? []).length, count(l.ids, (id) => isLive(by.get(id))));
   assert.ok(!one.includes(`(${victim})`));
+});
+
+test('entered lineups are counted by contest, even when two contests share a name', () => {
+  const head = ['entry_id', 'contest_id', 'contest_name', 'entry_fee'], e = (id, c, name) => ({ entry: { head, info: [id, c, name, '0.05'] } });
+  assert.deepEqual(contestsIn([e('1', 'a', 'Piggy'), e('2', 'b', 'Fadeaway'), e('3', 'a', 'Piggy'), e('4', 'c', 'Piggy')]), [{ id: 'a', name: 'Piggy', n: 2 }, { id: 'b', name: 'Fadeaway', n: 1 }, { id: 'c', name: 'Piggy', n: 1 }]);
 });

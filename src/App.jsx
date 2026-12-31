@@ -3,9 +3,9 @@ import { SPORTS, siteOf, presetsFor } from './engine/rules.js';
 import { derive } from './engine/stats.js';
 import { sampleSlate } from './engine/sample.js';
 import { nameKey, teamKey, importSlate, importProjections, readOwnership, applyOwnership, onlyAverages, coversGame, sameSlate, carryOver, withIds, uploadName, exportUpload } from './engine/csv.js';
-import { easternNow, started, lineupsFromEntries, mostEntries, fillEntries } from './engine/lateswap.js';
+import { easternNow, started, lineupsFromEntries, contestsIn, mostEntries, fillEntries } from './engine/lateswap.js';
 import { bookmark } from './bookmarklet.js';
-import { applyNews, cuts, isFresh } from './engine/news.js';
+import { applyNews, cuts, isFresh, starBoosts } from './engine/news.js';
 import { watchNews, loadState, saveState, runJob, cancelJob, saveFile } from './lib.js';
 import Settings from './Settings.jsx';
 import News from './News.jsx';
@@ -75,12 +75,14 @@ export default function App() {
   const canSwap = type === 'classic' && !!slate?.name;
   const live = !!slate?.name && players.some((p) => started(p, now));
   const entered = !!lineups.length && lineups.every((l) => l.entry); // loaded from the site's own entries file
+  const contests = entered ? contestsIn(lineups) : [];
   const gone = [...new Set(lineups.flatMap((l) => l.ids))].map((id) => byId.get(id)).filter((p) => p?.newsOut && p.out && !(live && started(p, now)));
   const hit = lineups.filter((l) => l.ids.some((id) => gone.some((p) => p.id === id))).length;
   // Healthy players in these lineups who covered for someone now back. The news also covers players the user already dealt with.
   const eased = slate?.name && lineups.length && isFresh(news.data, sport) ? (news.data.items ?? []).flatMap((it) => cuts(players, it)).filter((c) => !c.used && !c.kept && !started(byId.get(c.id), now))
     .map((c) => ({ ...c, n: lineups.filter((l) => l.ids.includes(c.id)).length })).filter((c) => c.n) : [];
-  const alerts = players.filter((p) => p.newsOut && p.out && p.proj >= 5).length;
+  const stars = slate?.name && nba && isFresh(news.data, sport) ? starBoosts(players, news.data.items ?? []).filter((b) => !started(byId.get(b.id), now)) : [];
+  const alerts = players.filter((p) => p.newsOut && p.out && p.proj >= 5).length + stars.filter((b) => !b.used).length;
   const parked = st.builds[`${buildKey}-entries`]?.lineups ?? []; // entered lineups set aside while building new ones
   const park = () => { setMsg(null); set((o) => ({ builds: { ...o.builds, [`${buildKey}-entries`]: { lineups }, [buildKey]: { lineups: [] } } })); };
   const unpark = () => { setMsg(null); set((o) => ({ builds: { ...o.builds, [`${buildKey}-entries`]: { lineups: [] }, [buildKey]: { lineups: parked } } })); };
@@ -270,9 +272,11 @@ export default function App() {
           {eased.map((c) => <p className="msg part" role="alert" key={c.id}><span><b>{c.back} is back,</b> so {c.name} could lose {nba ? 'minutes' : 'work'}. {c.n} of your {lineups.length} lineups use {c.name}.</span>
             {canSwap && <button type="button" disabled={!!job} onClick={() => { const next = players.map((p) => (p.id === c.id ? { ...p, out: true, lock: false } : p)); patchPlayer(c.id, { out: true, lock: false }); lateSwap('out', next); }}>Swap out</button>}
             <button type="button" onClick={() => patchPlayer(c.id, { kept: c.back })}>Keep</button></p>)}
-          {tab === 'lineups' && !job && (entered ? <p className="msg part"><span>These are your {lineups.length} entered lineups.</span><button type="button" onClick={park}>Build new ones instead</button></p>
+          {tab === 'lineups' && !job && (entered ? <div className="msg part contests"><div><p>These are your {lineups.length} entered lineups in {contests.length === 1 ? '1 contest' : `${contests.length} contests`}.</p>
+            <ul>{contests.map((c) => <li key={c.id}><span>{c.name || 'Unnamed contest'}</span><b>{c.n} {c.n === 1 ? 'entry' : 'entries'}</b></li>)}</ul>
+            <small>Is a contest missing? Changes here will not reach it. Download a new {siteKey === 'dk' ? 'Edit Entries' : 'CSV Edit'} file from {site.name} and import it again.</small></div><button type="button" onClick={park}>Build new ones instead</button></div>
             : !!parked.length && <p className="msg part"><span>Your {parked.length} entered lineups are set aside. Injury alerts here do not cover them.</span><button type="button" onClick={unpark}>Go back to them</button></p>)}
-          {tab === 'news' && <News key={`${slateKey}-${!!slate?.name}`} {...{ sport, news: news.data, state: news.state, players, real: !!slate?.name, patchPlayer }} />}
+          {tab === 'news' && <News key={`${slateKey}-${!!slate?.name}`} {...{ sport, news: news.data, state: news.state, players, real: !!slate?.name, patchPlayer, stars }} />}
           {tab === 'players' && <Pool key={slateKey} {...{ sport, players, mode, type, patchPlayer, setPlayers, takeOwnership }} />}
           {!['players', 'news', 'optimals'].includes(tab) && !lineups.length && <p className="empty">No {mode === 'cash' ? 'cash' : 'GPP'} lineups yet. Press Build and they will show up here.</p>}
           {tab === 'lineups' && !!lineups.length && <Lineups {...{ lineups, byId, site, now, late: canSwap ? { players, siteKey, run: lateSwap, mark: (g) => setPlayers((ps) => { const on = ps.some((p) => p.game === g && p.live); return ps.map((p) => (p.game === g ? { ...p, live: !on } : p)); }), busy: !!job, undo: build.before && (() => { setBuild({ lineups: build.before }); setMsg(null); }) } : null, download, copy, siteKey, noIds: !slate?.name || slate.noIds, sample: !slate?.name, sim: build.sim, remove: (key) => setBuild({ lineups: lineups.filter((l) => l.key !== key) }) }} />}
