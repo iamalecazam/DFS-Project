@@ -15,7 +15,7 @@ npm run build    # writes dist/index.html, one self-contained file you can open 
 ## Use it
 
 1. Download a projections CSV from [Daily Fantasy Fuel](https://www.dailyfantasyfuel.com/nfl/projections/) (DraftKings or FanDuel tab, full slate, no filters) and press **Import slate**. It brings projections, injuries and betting lines, plus ownership when Daily Fantasy Fuel has filled it in.
-2. Download the player list from your contest page on DraftKings (`DKSalaries.csv`) or FanDuel and import it the same way. It adds the IDs that uploads need, and your projections carry over. Either order works. On an iPhone, where Daily Fantasy Fuel's CSV button does not work, use the bookmark described in the import window and paste the rows. Any other CSV with `Name` and `Proj` columns goes through **Import projections**.
+2. Download the player list from your contest page on DraftKings (`DKSalaries.csv`) or FanDuel and import it the same way. It adds the IDs that uploads need, and your projections carry over. Either order works. Players that a full projections file leaves out are set to 0. On an iPhone, where Daily Fantasy Fuel's CSV button does not work, use the bookmark described in the import window and paste the rows. Any other CSV with `Name` and `Proj` columns goes through **Import projections**.
 3. Pick **Cash** or **GPP** and a preset, adjust the rules, and build.
 4. Check **Optimal rate** for players who are in the best lineup more often than they are owned.
 5. Run the **Contest sim**, keep the best lineups, and download the upload file. Its name starts with `new-` for new entries, or `edit-` when it replaces lineups you already entered.
@@ -163,4 +163,4 @@ Initial Release
 
 The News tab shows a document, `news/latest` for NFL or `news/nba` for NBA, that a scheduled Claude task writes to the hosted page's database. It is not available
 when the page runs from a file. `src/engine/news.js` excludes players who are out and estimates how their work shifts to the
-players behind them. It also warns when a player who is back (`ACTIVE` with a `loses` list) takes work from someone in your lineups, and suggests raising an NBA team's remaining stars when another star is out. Those shares are rules of thumb, not fitted to results.
+players behind them. It also warns when a player who is back (`ACTIVE` with a `loses` list) takes work from someone in your lineups, and suggests raising an NBA team's remaining stars when another star is out. Those shares are rules of thumb, not fitted to results. NFL news from before Tuesday is about last week's game, so anyone out or doubtful then only shows as questionable until a newer check.
