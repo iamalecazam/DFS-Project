@@ -20,6 +20,10 @@ npm run build    # writes dist/index.html, one self-contained file you can open 
 4. Check **Optimal rate** for players who are in the best lineup more often than they are owned.
 5. Run the **Contest sim**, keep the best lineups, and download the upload file. Its name starts with `new-` for new entries, or `edit-` when it replaces lineups you already entered.
 
+In the hosted version, FanDuel slates can load by themselves. If the app's database has a `slates` collection, **Import** lists the slates in it and one tap loads players, salaries, upload IDs, projections, ownership, betting lines, injuries and start times. A FanDuel file is matched to its slate by the number at the start of every player ID, so a CSV Edit file gets projections without pasting anything. An open slate updates when its document does. Projections you typed, locks and limits are kept, and so are players whose games have started. Importing your own projections turns the updates off for that slate until you press **Use STAT-API**.
+
+The documents are written by a scheduled check that has a STAT-API key (a paid plan). The key never reaches the app. `src/engine/feed.js` describes the format. Keep the collection readable by the owner only (`{ path: 'slates', read: 'owner', write: 'owner' }`), because the data is licensed for personal use and must not be published or committed here.
+
 Ownership can also come from a STAT-API contest ownership CSV (a full single game, or the free top 10 of a main slate), imported the same way after the slate is loaded. The app uses the contest in the file closest to your build (150-max, 25-max, single entry or cash), so import it again after switching. Projections are not changed. Its data is for personal use, so keep it out of this repository.
 
 The slate shown before you import anything is invented.
@@ -86,6 +90,7 @@ The DraftKings file format comes from published descriptions, not a real contest
 - `src/engine/news.js`: applies player news and start times, and estimates who gains or loses work.
 - `src/engine/baker.js`: Sharp mode rules and grades.
 - `src/engine/csv.js`: imports and upload files.
+- `src/engine/feed.js`: slates that load by themselves, and how updates are applied.
 
 ## Known limits
 

@@ -6,21 +6,23 @@ const upgrade = ({ settings, ...o }) => ({ ...o, ...(settings ? { settings: Obje
 export const loadState = () => { try { return upgrade(JSON.parse(localStorage.getItem(KEY)) ?? {}); } catch { return {}; } };
 export const saveState = (s) => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* private mode or full: carry on without saving */ } };
 
-// Follows the news document the scheduled monitor writes. Reports (news, state), where state explains a missing document.
-export function watchNews(sport, report) {
+// Follows a document the scheduled checks write. Reports (data, state), where state explains a missing document.
+export function watchDoc(path, report) {
   let stop = null, dead = false;
   if (!window.claude?.use) { report(null, 'off'); return () => {}; }
   const late = setTimeout(() => report(null, 'off'), 10000);
   window.claude.use('db').then((db) => {
     if (dead) return;
     if (!db) { clearTimeout(late); report(null, 'off'); return; }
-    stop = db.doc(sport === 'nba' ? 'news/nba' : 'news/latest').onSnapshot((s) => {
+    stop = db.doc(path).onSnapshot((s) => {
       if (!s.exists && s.metadata.fromCache) return;
       clearTimeout(late); report(s.exists ? s.data() : null, 'none');
     }, () => { clearTimeout(late); report(null, 'off'); });
   });
   return () => { dead = true; clearTimeout(late); stop?.(); };
 }
+export const watchNews = (sport, report) => watchDoc(sport === 'nba' ? 'news/nba' : 'news/latest', report);
+export const getDoc = (path) => new Promise((done) => { const stop = watchDoc(path, (data) => { done(data); setTimeout(() => stop()); }); });
 
 // Saves how many lineups use each player next to the news, for the monitor to read. Written only when it has changed. Nothing depends on it, so failures are ignored.
 const SAVED = 'dfs-lineup-counts';

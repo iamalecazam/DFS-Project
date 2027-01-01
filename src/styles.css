@@ -104,3 +104,5 @@ footer{padding:16px;border-top:1px solid var(--line)}
 .acts{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.msg .acts button{border:1px solid var(--line);background:var(--field);min-height:44px}.msg .acts .quiet{border-color:transparent;background:none;color:var(--link)}
 .msg .acts .build,.msg.bad.fix>button.build{background:var(--blue);border:1px solid var(--blue);color:var(--on);font-weight:700}
 .msg.fix{display:block;padding:10px 12px;margin-bottom:10px}.fix p{margin:0 0 10px}.msg.fix .build{width:100%;max-width:420px;min-height:44px}.late .ask{flex:1 0 100%}
+.slates h3,dialog>h3{margin:14px 0 6px;padding:0;font-size:15px}.slates button{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;min-height:48px;margin-bottom:6px;padding:8px 12px;text-align:left}.slates button span{color:var(--dim);font-size:14px;text-align:right}.slates [aria-current]{border-color:var(--link)}.slates details{margin-top:4px}.slates summary{min-height:36px;display:flex;align-items:center;cursor:pointer}
+dialog details>div{display:flex;gap:8px;margin-top:14px}

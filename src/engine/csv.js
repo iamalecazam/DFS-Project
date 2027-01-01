@@ -230,9 +230,9 @@ export function carryOver(from, to, again = false) {
     if (!o) return p;
     n++; listed.add(p.id);
     if (o.salary === p.salary) ids.set(o.id, p.id);
-    const { proj, floor, ceil, own, mvp, alts, total, implied, lock, minExp, maxExp, news, newsOut, boost, fixed, kept, late } = o;
+    const { proj, floor, ceil, own, mvp, alts, total, implied, lock, minExp, maxExp, news, newsOut, boost, fixed, kept, late, owns, feed } = o;
     const game = !hasMatchup(p) && o.game ? { game: o.game, opp: o.opp, start: o.start } : {}; // DraftKings drops the matchup once a game starts
-    return { ...p, ...game, proj, floor, ceil, own, ...(mvp != null ? { mvp } : {}), alts, total, implied, lock, minExp, maxExp, news, newsOut, boost, ...(fixed ? { fixed } : {}), ...(kept ? { kept } : {}), ...(late ? { late } : {}), ...health(o, p, again) };
+    return { ...p, ...game, proj, floor, ceil, own, ...(mvp != null ? { mvp } : {}), alts, total, implied, lock, minExp, maxExp, news, newsOut, boost, ...(fixed ? { fixed } : {}), ...(kept ? { kept } : {}), ...(late ? { late } : {}), ...(owns ? { owns, feed } : {}), ...health(o, p, again) };
   });
   // The same slate loaded again keeps its start times and the games marked as started. Salaries tell it apart from another day's slate.
   const clock = new Map(ids.size >= n * 0.8 ? from.filter((p) => p.start > 1e12 || p.live).map((p) => [gameKey(p.team, p.opp), p]) : []);

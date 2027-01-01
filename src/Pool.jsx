@@ -20,7 +20,7 @@ const COL = {
 const PAGE = 60;
 const BASIS = { proj: 'Projection', l5: 'Last 5 games average', l10: 'Last 10 games average', szn: 'Season average' };
 
-export default function Pool({ sport, players, mode, type, patchPlayer, setPlayers, takeOwnership }) {
+export default function Pool({ sport, players, mode, type, patchPlayer, setPlayers, takeOwnership, manual }) {
   const [pos, setPos] = useState('All'), [q, setQ] = useState(''), [game, setGame] = useState('');
   const [sort, setSort] = useState(['proj', -1]), [all, setAll] = useState(false), [note, setNote] = useState(''), [full, setFull] = useState(false);
   const dlg = useRef(null), area = useRef(null);
@@ -38,8 +38,9 @@ export default function Pool({ sport, players, mode, type, patchPlayer, setPlaye
       if (takeOwnership(text)) { dlg.current.close(); area.current.value = ''; setNote(''); return; }
       const r = importProjections(text, players);
       if (!r.matched) throw new Error('No names matched this slate. Check that the file is for the same games.');
-      const patch = new Map(r.players.map((p) => [p.id, p]));
-      setPlayers((ps) => ps.map((p) => { const n = patch.get(p.id); return { ...p, proj: n.proj, floor: n.floor, ceil: n.ceil, own: n.own, mvp: n.mvp }; }));
+      const patch = new Map(r.players.map((p) => [p.id, p])), shown = new Map(players.map((p) => [p.id, p]));
+      setPlayers((ps) => ps.map((p) => { const n = patch.get(p.id); return { ...p, proj: n.proj, floor: n.floor, ceil: n.ceil, ...(n.own !== shown.get(p.id).own ? { own: n.own, mvp: n.mvp } : {}) }; }));
+      if (r.players.some((p) => p.proj !== shown.get(p.id).proj)) manual();
       setNote(`Updated ${r.matched} players.${r.missed.length ? ` ${r.missed.length} names were not on this slate: ${r.missed.slice(0, 5).join(', ')}${r.missed.length > 5 ? '…' : ''}` : ''}${r.dropped.length ? ` Not in the file, so now projected at 0: ${r.dropped.slice(0, 5).join(', ')}${r.dropped.length > 5 ? '…' : ''}.` : ''}`);
       dlg.current.close(); area.current.value = '';
     } catch (e) { setNote(e.message); }
