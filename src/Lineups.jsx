@@ -1,26 +1,47 @@
 import { useState } from 'react';
 import { CAPTAIN_X, captainSalary } from './engine/rules.js';
-import { hasTime, started } from './engine/lateswap.js';
+import { clock, hasTime, started } from './engine/lateswap.js';
 import { f1, money, signed } from './lib.js';
 
 const SORT = { order: ['Build order', () => 0], proj: ['Projection', (l) => -l.proj], ceil: ['Ceiling', (l) => -l.ceil], floor: ['Floor', (l) => -l.floor], own: ['Lowest ownership', (l) => l.own], roi: ['Simulated ROI', (l, r) => -(r?.roi ?? 0)] };
 
+const ago = (g) => g.replace('-', ' / ');
 function LateSwap({ players, siteKey, mark, run, busy, undo, now }) {
-  const [how, setHow] = useState('all');
-  const games = new Map(players.map((p) => [p.game, p])), on = [...games.values()].filter((p) => started(p, now)).length;
-  const timed = [...games.values()].filter(hasTime), first = Math.min(...timed.map((p) => p.start));
-  const over = on === games.size, none = !timed.length;
+  const [how, setHow] = useState('out');
+  const games = new Map(players.map((p) => [p.game, p])), all = [...games.values()], on = all.filter((p) => started(p, now)).length;
+  const blank = all.filter((p) => !hasTime(p) && !(p.live && all.some((x) => hasTime(x) && !x.newsTime))).map((p) => p.game).sort(), next = Math.min(...all.filter((p) => hasTime(p) && !started(p, now)).map((p) => p.start));
+  const over = on === games.size, many = on > 1, later = Number.isFinite(next) ? `The next one starts at ${clock(next, now)}.` : '';
+  const status = over ? 'Every game has started, so late swap is closed.'
+    : [on ? `${on} of ${games.size} games ${many ? 'have' : 'has'} started, and players in ${many ? 'those games' : 'that game'} stay in place.` : blank.length ? '' : 'No game has started yet.', later].filter(Boolean).join(' ');
   return (
     <details className="late" open={on > 0 || !!undo}><summary>Late swap</summary><div>
-      <p>{none && !over ? `Tap each game that has started. Players in those games stay in place.${siteKey === 'fd' ? ' FanDuel only allows this in contests marked for late swap.' : ''}`
-        : over ? 'Every game has started, so late swap is closed.'
-          : on ? `${on} of ${games.size} games have started. Players in those games stay in place.`
-            : `The first game starts at ${new Date(first).toLocaleTimeString('en-US', { timeZone: 'UTC', hour: 'numeric', minute: '2-digit' })} ET.`}</p>
-      {none && <div className="chips">{[...games.keys()].sort().map((g) => <button key={g} type="button" aria-pressed={!!games.get(g).live} onClick={() => mark(g)}>{g.replace('-', ' / ')}</button>)}</div>}
-      {!over && <><select aria-label="What to swap" value={how} onChange={(e) => setHow(e.target.value)}><option value="all">Improve every open spot</option><option value="out">Only replace players who are out</option></select>
+      {status && <p>{status}</p>}
+      {!!blank.length && <><p className="ask">{blank.length === games.size ? 'The start times are not known yet.' : 'These games have no start time.'} Tap a game only if it has started.{siteKey === 'fd' ? ' FanDuel only allows late swap in contests marked for it.' : ''}</p>
+        <div className="chips">{blank.map((g) => <button key={g} type="button" aria-pressed={!!games.get(g).live} onClick={() => mark(g)}>{ago(g)}</button>)}</div></>}
+      {!over && <><select aria-label="What to swap" value={how} onChange={(e) => setHow(e.target.value)}><option value="out">Only replace players who are out</option><option value="all">Improve every open spot</option></select>
         <button type="button" disabled={busy} onClick={() => run(how)}>Find swaps</button></>}
       {undo && <button type="button" className="quiet" onClick={undo}>Undo</button>}
     </div></details>
+  );
+}
+
+// Entered lineups: what has changed since the site's file was loaded, whether it can be uploaded, and by when.
+export function Entries({ lineups, contests, review, site, siteKey, live, single, now, busy, download, restore, park }) {
+  const n = lineups.length, page = siteKey === 'dk' ? 'Edit Entries' : 'CSV Edit', c = review.changed;
+  return (
+    <div className="msg contests"><p>{c ? `${c} of your ${n} ${site.name} entries ${c === 1 ? 'has' : 'have'} changes` : `Your ${n} ${site.name} entries, with no changes`}</p>
+      <ul>{contests.map((x) => <li key={x.id}><span>{x.name || 'Unnamed contest'}</span><b>{review.contests[x.id] ? `${review.contests[x.id]} of ${x.n} changed` : `${x.n} ${x.n === 1 ? 'entry' : 'entries'}`}</b></li>)}</ul>
+      {review.moved ? <p className="down">{review.moved} {review.moved === 1 ? 'entry changes' : 'entries change'} a player whose game has started. {site.name} would reject this file, so it cannot be downloaded.</p>
+        : c > 0 && <ul className="checks"><li>{c < n ? `The other ${n - c} are the same.` : 'Every entry changed.'}</li><li>No locked players moved.</li>
+          <li>{!review.pending ? 'You have already downloaded these changes.' : <b>Upload the file under {page} {review.deadline && !review.unsure ? `by ${clock(review.deadline, now)}.` : `before the first ${single ? 'game' : 'changed game'} starts.`}</b>}</li>
+          {review.unsure && !single && <li>Some of these games have no known start time. Check that none has started.</li>}</ul>}
+      {live && !c && <p className="plain">{single ? 'The game has started, so these entries are locked.' : 'Players in games that have started are locked.'}</p>}
+      <div className="acts">
+        {c > 0 && !review.moved && <button type="button" className="build" disabled={busy} onClick={download}>Download upload file</button>}
+        {restore && <button type="button" disabled={busy} onClick={restore}>Back to my {site.name} lineups</button>}
+        <button type="button" className="quiet" disabled={busy} onClick={park}>Build new ones instead</button>
+      </div>
+      <small>Is a contest missing? Changes here will not reach it. Download a new {page} file from {site.name} and import it again.</small></div>
   );
 }
 
@@ -41,7 +62,7 @@ function Health({ lineups, byId, pick, setPick }) {
   );
 }
 
-export default function Lineups({ lineups, byId, site, download, copy, sim, remove, noIds, sample, siteKey, late, now }) {
+export default function Lineups({ lineups, byId, site, download, copy, sim, remove, noIds, sample, siteKey, late, entered, now }) {
   const [sort, setSort] = useState('order');
   const res = new Map(sim?.lineups.map((r) => [r.key, r]));
   const key = SORT[sort][1];
@@ -53,7 +74,7 @@ export default function Lineups({ lineups, byId, site, download, copy, sim, remo
         <select id="lsort" aria-label="Sort lineups by" value={sort} onChange={(e) => setSort(e.target.value)}>{Object.entries(SORT).filter(([k]) => k !== 'roi' || sim).map(([k, [t]]) => <option key={k} value={k}>{t}</option>)}</select>
         <span className="grow" />
         <button type="button" onClick={copy}>Copy</button>
-        <button type="button" onClick={download}>{noIds ? 'Download names' : 'Download upload file'}</button>
+        {!entered && <button type="button" onClick={download}>{noIds ? 'Download names' : 'Download upload file'}</button>}
       </div>
       {late && <LateSwap {...late} now={now} />}
       {noIds && <details className="msg bad"><summary>{site.name} will not accept this file yet</summary><p>{sample ? 'These lineups use the made-up sample players. Import a real slate first.' : `The lineups have names but no ${site.name} player IDs. Get the player list ${siteKey === 'fd' ? 'or the CSV template from the contest’s CSV Upload page' : 'from the contest page (Export to CSV)'}, then load it with Import slate. The IDs are added to the lineups below.`}</p></details>}

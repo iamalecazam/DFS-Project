@@ -12,6 +12,9 @@ export function easternNow(date = new Date()) {
 export const hasTime = (p) => p.start > 1e12; // the sample slate only has pretend hours
 export const started = (p, now) => !!p.live || (hasTime(p) && p.start <= now);
 
+// "8:00 PM ET", with the weekday when it is not today. Both values are Eastern wall clocks stored as UTC.
+export const clock = (t, now) => `${new Date(t).toLocaleString('en-US', { timeZone: 'UTC', hour: 'numeric', minute: '2-digit', ...(Math.floor(t / 864e5) === Math.floor(now / 864e5) ? {} : { weekday: 'short' }) })} ET`;
+
 const STAY = 0.5; // points a new player must add before a healthy one is swapped out
 
 // One lineup's open spots as an integer program.
@@ -45,8 +48,8 @@ function model({ site, s, stacks, pool, scores, slots, keep, spend, floor, mustP
   return `Maximize\n obj: ${expr(scores.map((v, i) => [v, `x${i}`])) || '0 x0'}\nSubject To\n${rows.join('\n')}\nBinary\n ${pool.map((_, i) => `x${i}`).join('\n ')}\nEnd\n`;
 }
 
-// how: 'all' re-optimizes every open spot, 'out' replaces only players who are out.
-export async function lateSwap({ highs, site, type, players, s, lineups, how = 'all', now = easternNow(), onProgress = () => {} }) {
+// how: 'out' replaces only players who are out, 'all' re-optimizes every open spot.
+export async function lateSwap({ highs, site, type, players, s, lineups, how = 'out', now = easternNow(), onProgress = () => {} }) {
   if (type !== 'classic') throw new Error('Late swap works on main slates only.');
   const byId = new Map(players.map((p) => [p.id, p])), size = rosterSize(site, type);
   const timed = players.some(hasTime); // with times in the file, a player without one is in a game we know nothing about
@@ -83,7 +86,7 @@ export async function lateSwap({ highs, site, type, players, s, lineups, how = '
           const filled = arrangeHoops(got, base.slots);
           let i = 0;
           const slots = l.slots.map((q, j) => (open(at[j]) ? filled[i++] : q));
-          next = { ...summarize([...keep, ...got], site, type, null, slots), ...(l.entry ? { entry: l.entry } : {}), swap: { out: gone.map((p) => p.id), in: come.map((p) => p.id) } };
+          next = { ...summarize([...keep, ...got], site, type, null, slots), ...(l.entry ? { entry: l.entry } : {}), ...(l.sent ? { sent: l.sent } : {}), swap: { out: gone.map((p) => p.id), in: come.map((p) => p.id) } };
           // Players already locked in may since have been ruled out, and the salary floor is only a preference here.
           const view = new Map([...byId].map(([id, p]) => [id, open(p) ? p : { ...p, out: false }]));
           const wrong = auditLineup(next, view, site, type, { ...s, leave: site.cap, maxGame: 0, flex: FLEX_POS });
@@ -119,5 +122,42 @@ export const contestsIn = (lineups) => { const m = new Map(); lineups.forEach(({
 export const mostEntries = (lineups) => { const n = {}; lineups.forEach((l) => { const c = contestOf(l.entry); n[c] = (n[c] ?? 0) + 1; }); return Math.max(...Object.values(n)); };
 export function fillEntries(entered, built) {
   const n = {};
-  return uniqueKeys(entered.map(({ entry }) => { const c = contestOf(entry), i = n[c] ?? 0; n[c] = i + 1; return { ...built[i % built.length], entry, swap: null }; }));
+  return uniqueKeys(entered.map(({ entry, sent }) => { const c = contestOf(entry), i = n[c] ?? 0; n[c] = i + 1; return { ...built[i % built.length], entry, ...(sent ? { sent } : {}), swap: null }; }));
+}
+
+// What uploading these entries would change on the site, compared with the file they came from. `sent` holds the lineup as it was last
+// downloaded: a change that was downloaded in time is still fine once its game has started, but a new one is not.
+export function reviewEntries(lineups, byId, now) {
+  const captains = new Map([...byId.values()].filter((p) => p.cptId).map((p) => [p.cptId, p]));
+  const r = { changed: 0, moved: 0, pending: 0, unsure: false, deadline: null, contests: {} };
+  for (const l of lineups) {
+    const spots = l.slots.map((q, i) => { const was = (!i && captains.get(l.entry.ids[i])) || byId.get(l.entry.ids[i]); return { is: byId.get(q.id), was, last: byId.get(l.sent?.[i]) ?? was }; });
+    if (spots.some((x) => x.is !== x.was)) { const c = contestOf(l.entry); r.changed++; r.contests[c] = (r.contests[c] ?? 0) + 1; }
+    if (spots.some((x) => x.is !== x.was && x.is !== x.last && [x.is, x.last].some((p) => p && started(p, now)))) r.moved++;
+    const fresh = spots.filter((x) => x.is !== x.last).flatMap((x) => [x.is, x.last]).filter((p) => p && !started(p, now));
+    if (fresh.length) r.pending++;
+    fresh.forEach((p) => { if (hasTime(p)) r.deadline = Math.min(r.deadline ?? Infinity, p.start); else r.unsure = true; });
+  }
+  return r;
+}
+
+export const listNames = (a, most = 4) => (a.length > most ? `${a.slice(0, most).join(', ')} and ${a.length - most} more` : a.length > 1 ? `${a.slice(0, -1).join(', ')} and ${a.at(-1)}` : a[0] ?? '');
+// Everyone in these lineups, most used first: [[player, lineups]].
+export function usage(lineups, byId) {
+  const n = new Map();
+  lineups.forEach((l) => l.ids.forEach((id) => n.set(id, (n.get(id) ?? 0) + 1)));
+  return [...n].map(([id, c]) => [byId.get(id), c]).filter(([p]) => p).sort((a, b) => b[1] - a[1]);
+}
+// Why a late swap changed nothing, in plain words.
+export function whyNoSwaps(lineups, byId, now, how) {
+  const used = usage(lineups, byId), open = used.filter(([p]) => !started(p, now));
+  if (!open.length) return 'Every game in these lineups has started, so they are locked.';
+  if (how === 'all') return `No open spot could be improved by at least ${STAY} points.`;
+  const late = used.filter(([p]) => p.out && started(p, now)).map(([p]) => p), maybe = open.filter(([p]) => /^(Q|QUESTIONABLE|GTD|DTD)$/.test(p.status ?? ''));
+  const games = [...new Set(late.map((p) => p.game))], tapped = late.some((p) => p.live && !hasTime(p));
+  return [
+    late.length ? `${listNames(late.map((p) => p.name))} ${late.length > 1 ? 'are' : 'is'} out, but ${listNames(games)} ${games.length > 1 ? 'are' : 'is'} marked as started, so ${late.length > 1 ? 'they are' : 'that spot is'} locked.${tapped ? ' If that is wrong, tap the game under Late swap.' : ''}`
+      : 'Nobody in these lineups is marked out.',
+    maybe.length ? `Still questionable: ${listNames(maybe.map(([p, c]) => `${p.name} (${c})`))}.` : '',
+  ].filter(Boolean).join(' ');
 }
