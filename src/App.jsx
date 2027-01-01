@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { SPORTS, siteOf, presetsFor } from './engine/rules.js';
+import { SPORTS, siteOf, presetsFor, retune } from './engine/rules.js';
 import { derive } from './engine/stats.js';
 import { sampleSlate } from './engine/sample.js';
 import { nameKey, teamKey, importSlate, importProjections, readOwnership, applyOwnership, onlyAverages, coversGame, sameSlate, carryOver, withIds, uploadName, exportUpload } from './engine/csv.js';
@@ -18,7 +18,7 @@ import Sim from './Sim.jsx';
 import Optimals from './Optimals.jsx';
 
 const TABS = [['players', 'Players'], ['news', 'News'], ['lineups', 'Lineups'], ['exposure', 'Exposure'], ['optimals', 'Optimals'], ['sim', 'Sim']];
-const START = { theme: 'dark', sport: 'nfl', siteKey: 'dk', type: 'classic', mode: 'gpp', slates: {}, settings: {}, builds: {}, optimals: {} };
+const START = { theme: 'dark', sport: 'nfl', siteKey: 'dk', type: 'classic', mode: 'gpp', slates: {}, settings: {}, builds: {}, optimals: {}, tuned: {} };
 
 export function Seg({ label, options, value, onChange }) {
   return (
@@ -54,7 +54,7 @@ export default function App() {
   const slateKey = `${prefix(sport)}${siteKey}-${type}`, buildKey = `${slateKey}-${mode}`;
   const sample = useMemo(() => sampleSlate(siteKey, type, sport), [siteKey, type, sport]);
   const slate = st.slates[slateKey];
-  const rulesKey = `${prefix(sport)}${type}-${mode}`, presets = presetsFor(mode, type, sport), first = presets[mode === 'cash' ? 'h2h' : 'mid'];
+  const rulesKey = `${prefix(sport)}${type}-${mode}`, presets = presetsFor(mode, type, sport, st.tuned?.[sport]), first = presets[mode === 'cash' ? 'h2h' : 'mid'];
   const s = { ...first, ...st.settings[rulesKey] }, goal = mode === 'cash' ? 'cash' : Object.keys(presets).find((k) => presets[k].label === s.label) ?? 'mid';
   const raw = useMemo(() => pickOwn(slate?.players ?? sample, goal), [slate?.players, sample, goal]);
   const players = useMemo(() => derive(raw, site, type), [raw, site, type]);
@@ -80,6 +80,8 @@ export default function App() {
   // FanDuel slates that are ready to load. A slate from any FanDuel file is matched by its number, then kept up to date while the app is open.
   const [lists, setLists] = useState({});
   useEffect(() => { const off = ['nba', 'nfl'].map((k) => watchDoc(`slates/${k}`, (d) => d && setLists((o) => ({ ...o, [k]: d.list ?? [] })))); return () => off.forEach((f) => f()); }, []);
+  // Settings measured on past contests. Kept on the device too, so they hold without a connection.
+  useEffect(() => { const off = ['nba', 'nfl'].map((k) => watchDoc(`model/${k}`, (d) => d?.version && set((o) => (o.tuned?.[k]?.version === d.version ? {} : { tuned: { ...o.tuned, [k]: d }, settings: retune(o.settings, k, d) })))); return () => off.forEach((f) => f()); }, []);
   const ready = (n) => Object.values(lists).flat().find((x) => x.slate === n);
   const number = siteKey === 'fd' && slate?.name && !slate.noIds ? slateNo(slate.players) : null, listed = number ? ready(number) : null;
   const [doc, setDoc] = useState(null);
@@ -169,7 +171,7 @@ export default function App() {
   const takeOwnership = (text) => {
     const one = readOwnership(text, 'mass')?.type; // the file may be for the other slate type, which has its own build settings
     if (!one) return false;
-    const set0 = presetsFor(mode, one, sport), label = st.settings[`${prefix(sport)}${one}-${mode}`]?.label;
+    const set0 = presetsFor(mode, one, sport, st.tuned?.[sport]), label = st.settings[`${prefix(sport)}${one}-${mode}`]?.label;
     const f = readOwnership(text, mode === 'cash' ? 'cash' : Object.keys(set0).find((k) => set0[k].label === label) ?? 'mid');
     const tries = [slateKey, ...Object.keys(st.slates)].filter((k) => st.slates[k]?.name && k.endsWith(`-${f.type}`)).map((k) => ({ k, ...applyOwnership(f, st.slates[k].players) }));
     const hit = tries.find((x) => x.matched >= Math.min(5, f.recs.length) && x.matched >= f.recs.length * 0.6 && x.priced >= x.matched * 0.6);
@@ -195,7 +197,7 @@ export default function App() {
         return true;
       }
       const auto = !r.noIds && r.site === 'fd' && !old?.noIds && !old?.manual && !!ready(slateNo(r.players)); // its projections arrive by themselves
-      let kept = {}, info = `Loaded ${r.players.length} ${SPORTS[r.sport].name} players for ${siteName}. `;
+      let kept = {}, big = false, info = `Loaded ${r.players.length} ${SPORTS[r.sport].name} players for ${siteName}. `;
       if (r.noIds && old?.name) { // projections for a slate that is already loaded
         const m = importProjections(text, old.players);
         const price = new Map(m.matched ? old.players.map((p) => [`${nameKey(p.name)}|${teamKey(p.team)}`, p.salary]) : []);
@@ -226,15 +228,18 @@ export default function App() {
         if (entries.length) {
           const mine = lineupsFromEntries(entries, derive(r.players, siteOf(r.sport, r.site), r.type), siteOf(r.sport, r.site), r.type);
           kept = { ...kept, [`${key}-${mode}`]: { lineups: mine } };
+          big = mode === 'gpp' && r.type === 'classic' && mine.length > 0 && mostEntries(mine) > 25; // a rebuild of this many entries needs the 150-max settings
           info = `Loaded ${mine.length} of your ${entries.length} entered lineups. ${auto ? 'Projections and ownership are from STAT-API.' : c && !plain ? 'Your projections carried over.' : `Projections are only season averages, so import projections before you ${r.type === 'classic' ? 'swap' : 'rebuild'}.`}`;
         }
       }
       if (auto && !r.entries?.length) info += 'Projections and ownership are from STAT-API.';
+      const bigKey = `${prefix(r.sport)}classic-gpp`, mass = presetsFor('gpp', 'classic', r.sport, st.tuned?.[r.sport]).mass;
+      const toMass = (cur) => (cur?.label === mass.label ? cur : { ...mass, baker: !!cur?.baker });
       const keepFeed = !r.noIds && old?.name && !old.noIds && sameSlate(old.players, r.players) ? { asOf: old.asOf, own: old.own, manual: old.manual } : old?.noIds && !r.noIds ? { manual: true } : {};
       set((o) => ({
         sport: r.sport, siteKey: r.site, type: r.type, slates: { ...o.slates, [key]: { name: label, players: r.players, noIds: r.noIds, ...keepFeed, ...(r.entries?.length ? { entries: { mode, list: r.entries } } : !r.noIds && old?.entries && sameSlate(old.players, r.players) ? { entries: old.entries } : {}) } },
         builds: { ...without(o.builds, key), ...kept }, optimals: without(o.optimals, key),
-        settings: Object.fromEntries(Object.entries(o.settings).map(([k, v]) => [k, k.startsWith('nba-') === (r.sport === 'nba') ? { ...v, groups: [] } : v])),
+        settings: ((all) => (big ? { ...all, [bigKey]: toMass(all[bigKey]) } : all))(Object.fromEntries(Object.entries(o.settings).map(([k, v]) => [k, k.startsWith('nba-') === (r.sport === 'nba') ? { ...v, groups: [] } : v]))),
       }));
       setTab(r.entries?.length && kept[`${key}-${mode}`] ? 'lineups' : 'players');
       setMsg({ text: info });
@@ -319,7 +324,7 @@ export default function App() {
         <div className="top"><h2 id="opts-h">{mode === 'cash' ? 'Cash' : 'GPP'} settings</h2>
           {changed > 0 && <button type="button" className="quiet" onClick={() => usePreset(preset.label)}>Reset to {preset.label}</button>}
           <button type="button" className="build" onClick={() => opts.current.close()}>Done</button></div>
-        <Settings key={buildKey} {...{ late: (g) => setPlayers((ps) => { const on = ps.some((p) => p.game === g && p.late); return ps.map((p) => (p.game === g ? { ...p, late: !on } : p)); }), s, setS, mode, type, sport, site, players, byId }} />
+        <Settings key={buildKey} {...{ tested: st.tuned?.[sport]?.[`${type}-${mode}`]?.[goal] ? st.tuned[sport].basis : null, late: (g) => setPlayers((ps) => { const on = ps.some((p) => p.game === g && p.late); return ps.map((p) => (p.game === g ? { ...p, late: !on } : p)); }), s, setS, mode, type, sport, site, players, byId }} />
       </dialog>
 
       <dialog ref={dlg} aria-labelledby="slate-h">

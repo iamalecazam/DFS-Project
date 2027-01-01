@@ -53,7 +53,7 @@ function Baker({ nfl, players, late }) {
   );
 }
 
-export default function Settings({ late, s, setS, mode, type, sport, site, players, byId }) {
+export default function Settings({ tested, late, s, setS, mode, type, sport, site, players, byId }) {
   const cash = mode === 'cash', classic = type === 'classic', nfl = sport === 'nfl', size = rosterSize(site, type);
   const bind = (k) => ({ id: `set-${k}`, value: s[k], onChange: (v) => setS({ [k]: v }) });
   const upTo = (n, none) => Array.from({ length: n + 1 }, (_, i) => [i, i ? String(i) : none]);
@@ -63,6 +63,7 @@ export default function Settings({ late, s, setS, mode, type, sport, site, playe
   </>;
   return (
     <form onSubmit={(e) => e.preventDefault()}>
+      {tested && <p className="tested">{s.label} settings were tested on past FanDuel contests ({tested}).</p>}
       {s.baker && !cash && classic && <Baker {...{ nfl, players, late }} />}
       {cash
         ? <Pick {...bind('floorW')} label="Play it safe" help="Favors players who rarely bust" options={[[0, 'Off'], [20, 'Light'], [35, 'Medium'], [60, 'Strong']]} show={pct} />

@@ -71,7 +71,19 @@ const NBA_PRESETS = {
   cash: { h2h: { ...hoops, leave: 300 }, spread: { ...hoops, leave: 400 } },
   gpp: { single: { ...hoops, leave: 500 }, mid: { ...hoops, leave: 700 }, mass: { ...hoops, leave: 1000, uniques: 2, maxExp: 45 } },
 };
-export const presetsFor = (mode, type, sport = 'nfl') => Object.fromEntries(Object.entries(PRESETS[mode]).map(([k, p]) => {
+// `tuned` holds settings measured on past contests, as { 'classic-gpp': { mass: { ... } } }. They live in the app's private database, not in this code.
+export const presetsFor = (mode, type, sport = 'nfl', tuned = null) => Object.fromEntries(Object.entries(PRESETS[mode]).map(([k, p]) => {
   const nba = sport === 'nba', base = nba ? { ...p, ...NBA_PRESETS[mode][k] } : p;
-  return [k, type === 'classic' ? base : { ...base, ...SHOWDOWN[mode], ...(p.count === 1 ? { maxExp: 100 } : {}), ...(nba ? { stack: 0, minProj: 5 } : {}) }];
+  const set = type === 'classic' ? base : { ...base, ...SHOWDOWN[mode], ...(p.count === 1 ? { maxExp: 100 } : {}), ...(nba ? { stack: 0, minProj: 5 } : {}) };
+  return [k, { ...set, ...pickTuned(set, tuned?.[`${type}-${mode}`]?.[k]) }];
+}));
+// Only numbers and switches for settings the preset already has; anything else is ignored.
+const FIXED = ['label', 'count', 'seed', 'groups', 'flex'];
+const pickTuned = (set, t) => Object.fromEntries(Object.entries(t ?? {}).filter(([k, v]) => k in set && !FIXED.includes(k) && typeof v === typeof set[k] && (typeof v !== 'number' || Number.isFinite(v))));
+// New measured settings replace the ones saved on this device, once per version. Lineup counts, groups and Sharp mode stay.
+export const retune = (settings, sport, tuned) => Object.fromEntries(Object.entries(settings).map(([key, cur]) => {
+  const [type, mode] = key.replace(/^nba-/, '').split('-');
+  if (key.startsWith('nba-') !== (sport === 'nba') || !PRESETS[mode]) return [key, cur];
+  const k = Object.keys(PRESETS[mode]).find((x) => PRESETS[mode][x].label === cur.label), t = k && tuned?.[`${type}-${mode}`]?.[k];
+  return [key, t ? { ...cur, ...pickTuned(presetsFor(mode, type, sport)[k], t) } : cur];
 }));
