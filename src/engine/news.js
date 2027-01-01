@@ -1,5 +1,6 @@
 // Applies player news (written by a scheduled monitor) to a slate, and works out who picks up the lost work.
-import { OUT, nameKey, teamKey } from './csv.js';
+import { OUT, gameKey, nameKey, teamKey } from './csv.js';
+import { easternNow, hasTime } from './lateswap.js';
 
 const CODE = { OUT: 'O', DOUBTFUL: 'D', QUESTIONABLE: 'Q', IR: 'IR', SUSPENDED: 'SUSP', PUP: 'PUP', ACTIVE: '' };
 export const MAX_AGE = { nfl: 3 * 864e5, nba: 0.75 * 864e5 }; // older news could be about last week's games, or last night's
@@ -16,12 +17,38 @@ export function thisWeek(news, sport = 'nfl', now = Date.now()) {
     ? { ...it, status: 'QUESTIONABLE', note: `${it.status === 'OUT' ? 'Out' : 'Doubtful'} as of last week's news, so check for an update. ${it.note ?? ''}`.trim() } : it)) };
 }
 
+// FanDuel and Daily Fantasy Fuel files have no start times, so they come from the news checks: [{ away, home, start }], start in UTC.
+// A start time never goes stale, but a game from an earlier day is not this slate's game. A file's own times are kept.
+const HALF_DAY = 432e5;
+export function applyTimes(players, games, now = Date.now()) {
+  const at = new Map();
+  for (const g of games ?? []) {
+    const t = Date.parse(g.start), k = gameKey(g.away, g.home);
+    if (t > now - HALF_DAY && !(at.get(k) <= t)) at.set(k, t);
+  }
+  let changed = false;
+  const next = players.map((p) => {
+    const t = at.get(gameKey(p.team, p.opp));
+    if (!t || (hasTime(p) && !p.newsTime)) return p;
+    const start = easternNow(new Date(t));
+    if ((hasTime(p) && Math.abs(start - p.start) > HALF_DAY) || (p.start === start && !p.live)) return p; // the same teams' next meeting, or nothing new
+    changed = true;
+    return { ...p, start, newsTime: true, live: false }; // a known time replaces a game marked by hand
+  });
+  return changed ? next : players;
+}
+
+const MAYBE = new Set(['Q', 'QUESTIONABLE', 'GTD', 'DTD']);
 // Each status change is applied once, so a player the user puts back in stays in until their status changes again.
 export function applyNews(players, items) {
   const patch = new Map();
   for (const it of items) {
     const code = CODE[it.status], p = code === undefined ? null : find(players, it.name, it.team);
-    if (!p || p.news === code) continue;
+    if (!p) continue;
+    if (p.news === code) {
+      if (!code && !p.out && MAYBE.has(p.status)) patch.set(p.id, { status: '' }); // a file loaded since then still had them questionable
+      continue;
+    }
     const out = OUT.has(code), was = OUT.has(p.news);
     patch.set(p.id, { news: code, status: code, ...(out ? { out: true, lock: false, newsOut: !p.out || !!p.newsOut } : was ? { out: false, newsOut: false } : {}) });
   }

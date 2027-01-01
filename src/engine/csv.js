@@ -88,6 +88,8 @@ export const nameKey = (n) => n.toLowerCase().normalize('NFD').replace(/[^a-z ]/
 const TEAM = { JAC: 'JAX', LA: 'LAR', WSH: 'WAS', ARZ: 'ARI', BLT: 'BAL', CLV: 'CLE', HST: 'HOU', LVR: 'LV', GBP: 'GB', KCC: 'KC', NEP: 'NE', NOS: 'NO', SFO: 'SF', TBB: 'TB',
   PHX: 'PHO', NYK: 'NY', GSW: 'GS', SAS: 'SA', NOP: 'NO', UTAH: 'UTA', BRK: 'BKN', CHO: 'CHA' };
 export const teamKey = (t) => { const x = (t ?? '').toUpperCase().replace(/^VS\.? /, '').replace(/[^A-Z]/g, ''); return TEAM[x] ?? x; };
+// Files write the same matchup as BKN@SAC, BKN-SAC or two columns, so games are compared by their two teams.
+export const gameKey = (a, b) => [teamKey(a), teamKey(b)].sort().join('-');
 const COLS = {
   id: ['id', 'playerid', 'dkid', 'fdid'], name: ['name', 'player', 'playername', 'nickname'], first: ['firstname'], last: ['lastname'],
   team: ['team', 'tm', 'teamabbrev'], opp: ['opp', 'opponent'], pos: ['position', 'pos'], salary: ['salary'], site: ['site'], status: ['injurystatus', 'injury', 'status', 'inj'],
@@ -232,7 +234,13 @@ export function carryOver(from, to, again = false) {
     const game = !hasMatchup(p) && o.game ? { game: o.game, opp: o.opp, start: o.start } : {}; // DraftKings drops the matchup once a game starts
     return { ...p, ...game, proj, floor, ceil, own, ...(mvp != null ? { mvp } : {}), alts, total, implied, lock, minExp, maxExp, news, newsOut, boost, ...(kept ? { kept } : {}), ...(late ? { late } : {}), ...health(o, p, again) };
   });
-  return { ...(onlyAverages(from) ? { players, dropped: [] } : dropUnlisted(players, listed)), matched: n, ids };
+  // The same slate loaded again keeps its start times and the games marked as started. Salaries tell it apart from another day's slate.
+  const clock = new Map(ids.size >= n * 0.8 ? from.filter((p) => p.start > 1e12 || p.live).map((p) => [gameKey(p.team, p.opp), p]) : []);
+  const timed = players.map((p) => {
+    const o = p.start > 1e12 || p.live ? null : clock.get(gameKey(p.team, p.opp));
+    return o ? { ...p, start: o.start, ...(o.newsTime ? { newsTime: true } : {}), ...(o.live ? { live: true } : {}) } : p;
+  });
+  return { ...(onlyAverages(from) ? { players: timed, dropped: [] } : dropUnlisted(timed, listed)), matched: n, ids };
 }
 // Put the site's IDs into lineups that were built without them. Lineups with an unmatched or repriced player are dropped.
 export const withIds = (lineups, ids) => lineups.filter((l) => l.ids.every((i) => ids.has(i))).map((l) => {

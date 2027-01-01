@@ -44,7 +44,7 @@ published descriptions, not a real template. There are no stacking rules for NBA
 A switch that adds tournament rules Alex Baker (Awesemo) has shared publicly. It is not made or endorsed by Baker.
 
 - **NFL:** at least two receivers with the QB, within 10 points of the best possible projection, at least three players under 10% owned, total ownership below the field's most popular 5% of lineups, and about 20% of lineups at most per QB.
-- **NBA:** projection in the top 20% of the field, less popular than 30% of it (only once real ownership is imported for at least 8 players), at least one player under 10% owned, and three players in later games for late swap. FanDuel files have no times, so tap the later games in Settings.
+- **NBA:** projection in the top 20% of the field, less popular than 30% of it (only once real ownership is imported for at least 8 players), at least one player under 10% owned, and three players in later games for late swap. FanDuel files have no times, so they come from the news checks; if they are missing, tap the later games in Settings.
 - **Both:** questionable players go in half the lineups at most. A rule that cannot be met is dropped and reported; projection is dropped last.
 
 "The field" is the app's own simulated field, not real entries. The three-low-owned rule applies Baker's "one lower-owned player for every two popular plays" to nine spots, and 10% is the app's cutoff.
@@ -53,17 +53,26 @@ Sources: [Baker's playbook from High Stakes episode 1](https://www.stokastic.com
 ### Late swap (main slates)
 
 On DraftKings, open Edit Entries for the slate, download `DKEntries.csv`, and import it. Your entered lineups load with their entry IDs.
-Update projections if you can, then press **Find swaps** on the Lineups tab. Players whose games have started stay in their exact spots,
-and the rest are solved again from players who have not tipped off. A healthy player is only swapped for a gain of at least half a point.
-The download has the same columns, ready to upload. Lineups built from a DraftKings player list work too, and show each change to enter by hand.
-On FanDuel, use the file from CSV Edit on the Upcoming page the same way. This also works before lock, to replace a player who was ruled out.
-Before the first game starts, **Rebuild all entries** fills those same entries with a new build, and each contest gets it from the top.
+On FanDuel, use the file from CSV Edit on the Upcoming page the same way. Update projections if you can.
+
+When someone in your lineups is ruled out, one button replaces him, such as **Replace Kessler in 94 lineups**. Only those lineups change.
+Players whose games have started stay in their exact spots. To look for other upgrades, choose **Improve every open spot** and press **Find swaps**;
+a healthy player is only swapped for a gain of at least half a point.
+
+The card above the lineups then compares them with the file you imported: how many entries changed in each contest, whether a locked player moved,
+and when to upload by. A file that moves a locked player cannot be downloaded, because the site would reject it. **Back to my FanDuel lineups** returns to the
+entries as imported, however many swaps you have made. After uploading, a later swap is checked against the file you last downloaded.
+Lineups built from a player list work too, and show each change to enter by hand.
+
+Before the first game starts, **Rebuild all entries** fills those same entries with a new build, and each contest gets it from the top. It is turned off once a game starts.
 
 Single games have no late swap, because every player locks at once. **Rebuild all entries** works there too: import the entries file before kickoff,
 and anyone now listed as out is left out of the new build.
 
-FanDuel and Daily Fantasy Fuel files have no start times, so tap the games that have started. FanDuel only allows late swap in contests marked for it. Football swaps follow your stack settings while the quarterback's game is still open.
-The file format comes from published descriptions, not a real contest file.
+FanDuel and Daily Fantasy Fuel files have no start times. The hosted version gets them from its news documents, as `games: [{ away, home, start }]` with `start` in UTC,
+so games lock on their own. Without a known time, tap the games that have started. Importing a file again keeps the times and the games you marked.
+FanDuel only allows late swap in contests marked for it. Football swaps follow your stack settings while the quarterback's game is still open.
+The DraftKings file format comes from published descriptions, not a real contest file.
 
 ## How it works
 
@@ -72,7 +81,7 @@ The file format comes from published descriptions, not a real contest file.
 - `src/engine/stats.js`: player ranges, ownership estimates and correlated outcomes.
 - `src/engine/contest.js`: field generator, payouts and contest simulator.
 - `src/engine/audit.js`: rechecks every lineup against the rules without using the solver.
-- `src/engine/lateswap.js`: works out what has started and re-solves the open spots.
+- `src/engine/lateswap.js`: works out what has started, re-solves the open spots and checks the changes before upload.
 - `src/engine/baker.js`: Sharp mode rules and grades.
 - `src/engine/csv.js`: imports and upload files.
 
@@ -87,6 +96,7 @@ The file format comes from published descriptions, not a real contest file.
 
 The Daily Fantasy Fuel import, optimal rates, per-game limit and independent lineup check are based on ideas from
 [nothans/dfs-optimizer](https://github.com/nothans/dfs-optimizer) by Hans Scharler (MATLAB, MIT license), rewritten here in JavaScript.
+NFL kickoff times in the hosted version come from [nflverse](https://github.com/nflverse/nfldata), and NBA start times from the league's official injury report.
 The two CSV files in `test/fixtures` are copied from it under that license (`test/fixtures/LICENSE-nothans`).
 
 ---
