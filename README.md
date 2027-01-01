@@ -1,7 +1,7 @@
 # Over/Under Street
 
 An NFL and NBA daily fantasy lineup optimizer for **DraftKings** and **FanDuel**, with separate **Cash** and **GPP** builds.
-It runs entirely in the browser. There is no server and no account, and your data stays on your device.
+It runs entirely in the browser. There is no server and no account, and your data stays on your device. The hosted version also saves how many of your lineups use each player to its own private database, so the news checks can mention it.
 
 ## Run it
 
@@ -56,7 +56,8 @@ On DraftKings, open Edit Entries for the slate, download `DKEntries.csv`, and im
 On FanDuel, use the file from CSV Edit on the Upcoming page the same way. Update projections if you can.
 
 When someone in your lineups is ruled out, one button replaces him, such as **Replace Kessler in 94 lineups**. Only those lineups change.
-Players whose games have started stay in their exact spots. To look for other upgrades, choose **Improve every open spot** and press **Find swaps**;
+Players whose games have started stay in their exact spots. Teammates the news says will gain work have their projections raised first, unless you typed the number yourself
+or pressed Undo on the News tab. The sizes come from 2026 box scores (`raises` in `src/engine/news.js`), and the raise goes away if the missing player is cleared. To look for other upgrades, choose **Improve every open spot** and press **Find swaps**;
 a healthy player is only swapped for a gain of at least half a point.
 
 The card above the lineups then compares them with the file you imported: how many entries changed in each contest, whether a locked player moved,
@@ -82,6 +83,7 @@ The DraftKings file format comes from published descriptions, not a real contest
 - `src/engine/contest.js`: field generator, payouts and contest simulator.
 - `src/engine/audit.js`: rechecks every lineup against the rules without using the solver.
 - `src/engine/lateswap.js`: works out what has started, re-solves the open spots and checks the changes before upload.
+- `src/engine/news.js`: applies player news and start times, and estimates who gains or loses work.
 - `src/engine/baker.js`: Sharp mode rules and grades.
 - `src/engine/csv.js`: imports and upload files.
 

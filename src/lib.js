@@ -22,6 +22,20 @@ export function watchNews(sport, report) {
   return () => { dead = true; clearTimeout(late); stop?.(); };
 }
 
+// Saves how many lineups use each player next to the news, for the monitor to read. Written only when it has changed. Nothing depends on it, so failures are ignored.
+const SAVED = 'dfs-lineup-counts';
+export async function saveCounts(id, counts) {
+  const text = JSON.stringify(counts);
+  try {
+    const last = JSON.parse(localStorage.getItem(SAVED)) ?? {};
+    if (last[id] === text || !window.claude?.use) return;
+    const db = await window.claude.use('db');
+    if (!db) return;
+    await db.doc(`lineups/${id}`).set({ ...counts, savedAt: new Date().toISOString() });
+    localStorage.setItem(SAVED, JSON.stringify({ ...last, [id]: text }));
+  } catch { /* signed out, offline or refused */ }
+}
+
 let worker = null, rejectJob = null;
 export function runJob(job, args, onProgress) {
   worker ??= new EngineWorker();

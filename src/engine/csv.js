@@ -154,7 +154,7 @@ export function importProjections(text, players) {
     if (r.status === '' && p.listed && !OUT.has(p.listed) && !OUT.has(p.news)) v.status = p.listed; // a blank does not undo the site's own Questionable tag
     for (const k of ['proj', 'floor', 'ceil', 'own']) if (r[k] != null) v[k] = r[k];
     if (v.own != null) v.mvp = null; // it belonged to the ownership being replaced
-    if (v.proj != null) { v.floor ??= null; v.ceil ??= null; v.boost = null; } // old ranges no longer fit a new projection
+    if (v.proj != null) { v.floor ??= null; v.ceil ??= null; v.boost = null; if (p.fixed) v.fixed = false; } // old ranges no longer fit a new projection
     patch.set(p.id, v);
   }
   return { matched: patch.size, missed, ...dropUnlisted(players.map((p) => (patch.has(p.id) ? { ...p, ...patch.get(p.id) } : p)), patch) };
@@ -230,9 +230,9 @@ export function carryOver(from, to, again = false) {
     if (!o) return p;
     n++; listed.add(p.id);
     if (o.salary === p.salary) ids.set(o.id, p.id);
-    const { proj, floor, ceil, own, mvp, alts, total, implied, lock, minExp, maxExp, news, newsOut, boost, kept, late } = o;
+    const { proj, floor, ceil, own, mvp, alts, total, implied, lock, minExp, maxExp, news, newsOut, boost, fixed, kept, late } = o;
     const game = !hasMatchup(p) && o.game ? { game: o.game, opp: o.opp, start: o.start } : {}; // DraftKings drops the matchup once a game starts
-    return { ...p, ...game, proj, floor, ceil, own, ...(mvp != null ? { mvp } : {}), alts, total, implied, lock, minExp, maxExp, news, newsOut, boost, ...(kept ? { kept } : {}), ...(late ? { late } : {}), ...health(o, p, again) };
+    return { ...p, ...game, proj, floor, ceil, own, ...(mvp != null ? { mvp } : {}), alts, total, implied, lock, minExp, maxExp, news, newsOut, boost, ...(fixed ? { fixed } : {}), ...(kept ? { kept } : {}), ...(late ? { late } : {}), ...health(o, p, again) };
   });
   // The same slate loaded again keeps its start times and the games marked as started. Salaries tell it apart from another day's slate.
   const clock = new Map(ids.size >= n * 0.8 ? from.filter((p) => p.start > 1e12 || p.live).map((p) => [gameKey(p.team, p.opp), p]) : []);

@@ -12,7 +12,7 @@ const brown = { name: 'Chase Brown', team: 'CIN', status: 'OUT', next: ['Samaje 
 test('news that a player is out excludes them and moves work to the backup', () => {
   const ps = applyNews(pool(), [brown]);
   assert.deepEqual([ps[0].out, ps[0].lock, ps[0].status, ps[1].out], [true, false, 'O', undefined]);
-  assert.deepEqual(boosts(ps, brown), [{ id: '2', name: 'Samaje Perine', from: 4, to: 12.8, used: false }]);
+  assert.deepEqual(boosts(ps, brown), [{ id: '2', name: 'Samaje Perine', from: 4, to: 12.8, used: false, gone: ['1'] }]);
   assert.deepEqual(boosts(pool(), brown), []);
 });
 test('each status is applied once, so the user can overrule it, and a player who is cleared comes back', () => {

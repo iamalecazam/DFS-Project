@@ -3,10 +3,10 @@ import { SPORTS, siteOf, presetsFor } from './engine/rules.js';
 import { derive } from './engine/stats.js';
 import { sampleSlate } from './engine/sample.js';
 import { nameKey, teamKey, importSlate, importProjections, readOwnership, applyOwnership, onlyAverages, coversGame, sameSlate, carryOver, withIds, uploadName, exportUpload } from './engine/csv.js';
-import { easternNow, hasTime, started, lineupsFromEntries, contestsIn, mostEntries, fillEntries, reviewEntries, usage, whyNoSwaps, listNames } from './engine/lateswap.js';
+import { easternNow, hasTime, started, lineupsFromEntries, contestsIn, mostEntries, fillEntries, reviewEntries, usage, whyNoSwaps, listNames, lineupCounts } from './engine/lateswap.js';
 import { bookmark } from './bookmarklet.js';
-import { applyNews, applyTimes, cuts, isFresh, starBoosts, thisWeek } from './engine/news.js';
-import { watchNews, loadState, saveState, runJob, cancelJob, saveFile } from './lib.js';
+import { applyNews, applyTimes, autoRaises, cuts, raiseBy, isFresh, starBoosts, thisWeek } from './engine/news.js';
+import { watchNews, loadState, saveState, saveCounts, runJob, cancelJob, saveFile } from './lib.js';
 import Settings from './Settings.jsx';
 import News from './News.jsx';
 import Pool from './Pool.jsx';
@@ -80,6 +80,11 @@ export default function App() {
   const missing = useMemo(() => usage(lineups, byId).filter(([p]) => p.out), [lineups, byId]);
   const gone = missing.filter(([p]) => !(live && started(p, now))), held = missing.filter(([p]) => live && p.live && !hasTime(p)); // held: only locked because the user marked the game
   const hit = lineups.filter((l) => l.ids.some((id) => gone.some(([p]) => p.id === id))).length;
+  // How many lineups use each player, for the news alerts. A build is written once it has settled.
+  const counts = useMemo(() => (slate?.name && lineups.length ? lineupCounts(lineups, byId, { sport, site: site.name, type, entered }) : null), [slate?.name, lineups, byId]);
+  useEffect(() => { if (!counts) return; const t = setTimeout(() => saveCounts(buildKey.startsWith(sport) ? buildKey : `${sport}-${buildKey}`, counts), 1500); return () => clearTimeout(t); }, [counts]);
+  const gainers = (ps) => (slate?.name && isFresh(news.data, sport) ? autoRaises(ps, news.data.items ?? [], (p) => started(p, easternNow())) : []);
+  const soon = useMemo(() => (canSwap && hit ? gainers(players) : []), [canSwap, !!hit, players, news.data, now]);
   // Healthy players in these lineups who covered for someone now back. The news also covers players the user already dealt with.
   const eased = slate?.name && lineups.length && isFresh(news.data, sport) ? (news.data.items ?? []).flatMap((it) => cuts(players, it)).filter((c) => !c.used && !c.kept && !started(byId.get(c.id), now))
     .map((c) => ({ ...c, n: lineups.filter((l) => l.ids.includes(c.id)).length })).filter((c) => c.n) : [];
@@ -119,14 +124,20 @@ export default function App() {
     }
     if (r.lineups.length) showLineups();
   }));
-  const lateSwap = (how, pool = players) => start('Finding swaps', 'swap', { s, lineups, how, now: easternNow(), players: pool }, (r) => {
+  // Teammates the news says will gain work are raised first, so the swap can use them. The raises are kept only if the swap changes something.
+  const lateSwap = (how, edit = (p) => p) => {
+   const up = new Map(gainers(players.map(edit)).map((r) => [r.id, r])), pool = derive(raw.map((p) => { const x = edit(p); return up.has(p.id) ? { ...x, ...raiseBy(up.get(p.id)) } : x; }), site, type);
+   return start('Finding swaps', 'swap', { s, lineups, how, now: easternNow(), players: pool }, (r) => {
     const at = new Map(pool.map((p) => [p.id, p])), out = [...new Set(r.lineups.flatMap((l) => l.swap?.out ?? []))].map((id) => at.get(id)).filter((p) => p?.out).map((p) => p.name);
     if (r.changed) setBuild({ lineups: r.lineups, ...(entered ? {} : { before: lineups }) }); // nothing changed: keep what was there, including Undo
+    if (r.changed && up.size) setPlayers((ps) => ps.map((p) => (up.has(p.id) ? { ...p, ...raiseBy(up.get(p.id)) } : p)));
+    const more = r.changed && up.size ? ` Projections raised first: ${listNames([...up.values()].map((x) => `${x.name} to ${x.to.toFixed(1)}`))}.` : '';
     const stuck = r.stuck ? ` ${r.stuck} could not be fixed under ${site.name}'s rules, so ${r.stuck > 1 ? 'they were' : 'it was'} left alone.` : '';
     const what = how === 'out' && out.length ? `Replaced ${listNames(out)} in ${r.changed} of ${lineups.length} lineups.` : `Changed ${r.changed} of ${lineups.length} lineups.`;
-    setMsg({ text: `${r.changed ? `${what} ${entered ? 'Check the summary below, then download the file.' : live ? `Enter the changes on ${site.name} before those games start.` : `If you have already entered these lineups, make the same changes on ${site.name}.`}` : r.stuck ? 'Nothing was changed.' : `Nothing was changed. ${whyNoSwaps(lineups, at, easternNow(), how)}`}${stuck}`, bad: !!r.stuck });
+    setMsg({ text: `${r.changed ? `${what} ${entered ? 'Check the summary below, then download the file.' : live ? `Enter the changes on ${site.name} before those games start.` : `If you have already entered these lineups, make the same changes on ${site.name}.`}` : r.stuck ? 'Nothing was changed.' : `Nothing was changed. ${whyNoSwaps(lineups, at, easternNow(), how)}`}${more}${stuck}`, bad: !!r.stuck });
     showLineups();
-  });
+   });
+  };
   const simulate = (contest, size) => start('Simulating', 'simulate', { lineups, contest, size }, (sim) => setBuild({ lineups, sim }));
 
   const rates = (draws) => start('Solving simulated slates', 'optimals', { s, draws }, (r) => set((o) => ({ optimals: { ...o.optimals, [buildKey]: r } })));
@@ -299,11 +310,12 @@ export default function App() {
           {msg && <p className={msg.bad ? 'msg bad' : 'msg'} role={msg.bad ? 'alert' : 'status'}>{msg.text}<button type="button" aria-label="Dismiss" onClick={() => setMsg(null)}>×</button></p>}
           {averages && <p className="msg avgs"><span><b>These are season averages, not projections for today.</b> Players with a new role are rated far too low. Import today&apos;s projections before you build.</span><button type="button" onClick={() => { setBad(''); dlg.current.showModal(); }}>Import</button></p>}
           {hit > 0 && <div className="msg bad fix" role="alert"><p>{gone.length === 1 ? <><b>{gone[0][0].name}</b> is {/^D/.test(gone[0][0].status) ? 'doubtful' : 'out'} and is in {hit} of your {lineups.length} lineups.</> : <><b>Out:</b> {gone.map(([p, n]) => `${p.name} (${n})`).join(', ')}</>}</p>
+            {!!soon.length && <p className="plain">Also raises {listNames(soon.map((r) => `${r.name} (${r.q.proj.toFixed(1)} to ${r.to.toFixed(1)})`))}, who should gain {nba ? 'minutes' : 'work'}.</p>}
             {canSwap ? <button type="button" className="build" disabled={!!job} onClick={() => lateSwap('out')}>Replace {gone.length === 1 ? last(gone[0][0]) : `${gone.length} players`} in {lineupsWord(hit)}</button>
               : !live && <button type="button" className="build" disabled={!!job} onClick={optimize}>Rebuild without {gone.length === 1 ? last(gone[0][0]) : 'them'}</button>}</div>}
           {held.length > 0 && <p className="msg bad" role="alert">{listNames(held.map(([p]) => p.name))} {held.length > 1 ? 'are' : 'is'} out, but you marked {listNames([...new Set(held.map(([p]) => p.game))])} as started. If that is wrong, tap the game again under Late swap.</p>}
           {eased.map((c) => <p className="msg part" role="alert" key={c.id}><span><b>{c.back} is back,</b> so {c.name} could lose {nba ? 'minutes' : 'work'}. {c.n} of your {lineups.length} lineups use {c.name}.</span>
-            {canSwap && <button type="button" disabled={!!job} onClick={() => { const next = players.map((p) => (p.id === c.id ? { ...p, out: true, lock: false } : p)); patchPlayer(c.id, { out: true, lock: false }); lateSwap('out', next); }}>Swap out</button>}
+            {canSwap && <button type="button" disabled={!!job} onClick={() => { const off = { out: true, lock: false }; patchPlayer(c.id, off); lateSwap('out', (p) => (p.id === c.id ? { ...p, ...off } : p)); }}>Swap out</button>}
             <button type="button" onClick={() => patchPlayer(c.id, { kept: c.back })}>Keep</button></p>)}
           {tab === 'lineups' && (entered ? <Entries {...{ lineups, contests, review, site, siteKey, live, single: !canSwap, now, busy: !!job, download, restore: (review.changed > 0 || lineups.length !== imported.length) && restore, park }} />
             : !!parked.length && <p className="msg part"><span>Your {parked.length} entered lineups are set aside. Injury alerts here do not cover them.</span><button type="button" onClick={unpark}>Go back to them</button></p>)}

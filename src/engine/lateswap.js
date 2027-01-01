@@ -161,3 +161,13 @@ export function whyNoSwaps(lineups, byId, now, how) {
     maybe.length ? `Still questionable: ${listNames(maybe.map(([p, c]) => `${p.name} (${c})`))}.` : '',
   ].filter(Boolean).join(' ');
 }
+
+// What the news checks read to say "in 52 of your 300 lineups": only how many lineups use each player. Times go out in UTC.
+export function lineupCounts(lineups, byId, { sport, site, type, entered }, shift = Math.round((Date.now() - easternNow()) / 9e5) * 9e5) {
+  const starts = [...byId.values()].filter(hasTime).map((p) => p.start + shift), utc = (t) => new Date(t).toISOString();
+  return {
+    sport, site, slate: type === 'showdown' ? 'single game' : 'main slate', entered, total: lineups.length,
+    ...(starts.length ? { firstStart: utc(Math.min(...starts)), lastStart: utc(Math.max(...starts)) } : {}),
+    players: usage(lineups, byId).map(([p, n]) => ({ name: p.name, team: p.team, n })),
+  };
+}
