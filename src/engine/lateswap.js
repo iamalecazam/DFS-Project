@@ -9,7 +9,7 @@ export function easternNow(date = new Date()) {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(date).map((x) => [x.type, +x.value]));
   return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
 }
-export const hasTime = (p) => p.start > 1e12; // the sample slate only has pretend hours
+export const hasTime = (p) => p.start > 1e12; // 0 until a file or the news gives the time
 export const started = (p, now) => !!p.live || (hasTime(p) && p.start <= now);
 
 // "8:00 PM ET", with the weekday when it is not today. Both values are Eastern wall clocks stored as UTC.

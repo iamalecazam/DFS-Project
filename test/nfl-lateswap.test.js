@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SITES, presetsFor, slotTakes } from '../src/engine/rules.js';
 import { derive } from '../src/engine/stats.js';
-import { sampleSlate } from '../src/engine/sample.js';
+import { sampleSlate } from './sample.js';
 import { lateSwap, started, lineupsFromEntries, mostEntries, fillEntries } from '../src/engine/lateswap.js';
 import { importSlate, exportUpload, onlyAverages } from '../src/engine/csv.js';
 import { highs, run, count } from './helpers.js';

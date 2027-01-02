@@ -3,7 +3,13 @@ import EngineWorker from './worker.js?worker&inline';
 const KEY = 'dfs-experience-v1'; // the app's old name, kept so saved slates and lineups still load
 // The 25-max preset used to be 20-max, so settings saved under the old name move over.
 const upgrade = ({ settings, ...o }) => ({ ...o, ...(settings ? { settings: Object.fromEntries(Object.entries(settings).map(([k, v]) => [k, v.label === '20-max' ? { ...v, label: '25-max', count: v.count === 20 ? 25 : v.count } : v])) } : {}) });
-export const loadState = () => { try { return upgrade(JSON.parse(localStorage.getItem(KEY)) ?? {}); } catch { return {}; } };
+// The app used to start with made-up players. Edits to them were saved as a slate without a name, so those go, along with any lineups built from them.
+const realOnly = (o) => {
+  const slates = Object.fromEntries(Object.entries(o.slates ?? {}).filter(([, x]) => x?.name)), has = (k) => Object.keys(slates).some((x) => k.startsWith(`${x}-`));
+  const keep = (x) => Object.fromEntries(Object.entries(x ?? {}).filter(([k]) => has(k)));
+  return { ...o, slates, builds: keep(o.builds), optimals: keep(o.optimals) };
+};
+export const loadState = () => { try { return realOnly(upgrade(JSON.parse(localStorage.getItem(KEY)) ?? {})); } catch { return {}; } };
 export const saveState = (s) => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* private mode or full: carry on without saving */ } };
 
 // Follows a document the scheduled checks write. Reports (data, state), where state explains a missing document.

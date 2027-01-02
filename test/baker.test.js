@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { presetsFor, siteOf } from '../src/engine/rules.js';
 import { derive } from '../src/engine/stats.js';
-import { sampleSlate } from '../src/engine/sample.js';
+import { sampleSlate } from './sample.js';
 import { optimize } from '../src/engine/optimizer.js';
 import { lateIds, bakerRules } from '../src/engine/baker.js';
 import { highs } from './helpers.js';

@@ -5,7 +5,7 @@ import { derive, rng } from '../src/engine/stats.js';
 import { optimize, optimalRates } from '../src/engine/optimizer.js';
 import { auditLineup } from '../src/engine/audit.js';
 import { simulate, buildField } from '../src/engine/contest.js';
-import { sampleSlate } from '../src/engine/sample.js';
+import { sampleSlate } from './sample.js';
 import { importSlate, exportUpload, carryOver } from '../src/engine/csv.js';
 import { applyNews, boosts, isFresh } from '../src/engine/news.js';
 import { highs, count } from './helpers.js';

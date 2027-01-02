@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readOwnership, applyOwnership, importProjections, carryOver } from '../src/engine/csv.js';
 import { siteOf } from '../src/engine/rules.js';
 import { derive, rng } from '../src/engine/stats.js';
-import { sampleSlate } from '../src/engine/sample.js';
+import { sampleSlate } from './sample.js';
 import { buildField } from '../src/engine/contest.js';
 
 // Invented numbers in the layout of a STAT-API single-game ownership file.

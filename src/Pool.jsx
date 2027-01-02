@@ -89,7 +89,7 @@ export default function Pool({ sport, players, mode, type, patchPlayer, setPlaye
         <label htmlFor="proj-file">Choose a CSV file</label>
         <input id="proj-file" type="file" accept=".csv,.txt,text/csv" onChange={async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) apply(await f.text()); }} />
         <label htmlFor="proj-text">Or paste rows from a spreadsheet</label>
-        <textarea id="proj-text" ref={area} rows="7" placeholder={'Name,Proj,Ceiling,Own\nGrant Kessler,22.4,33,14'} />
+        <textarea id="proj-text" ref={area} rows="7" placeholder="Name,Proj,Ceiling,Own" />
         {note && <p className="note" role="alert">{note}</p>}
         <div><button type="button" className="build" onClick={() => apply(area.current.value)}>Apply</button><button type="button" onClick={() => dlg.current.close()}>Close</button></div>
       </dialog>

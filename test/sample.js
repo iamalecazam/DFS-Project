@@ -1,5 +1,5 @@
-// A made-up slate so the app works before a file is imported. Players, salaries and lines are invented.
-import { rng } from './stats.js';
+// A made-up slate for the tests. Players, salaries and lines are invented.
+import { rng } from '../src/engine/stats.js';
 const FIRST = 'Darnell,Marcus,Tyrese,Caleb,Jalen,Owen,Devin,Isaiah,Cole,Andre,Malik,Trent,Kobe,Elijah,Grant,Rashad,Nico,Hayes,Quincy,Dante,Emmett,Silas,Terrell,Brody,Xavier,Miles,Reggie,Tate,Omar,Wes'.split(',');
 const LAST = 'Whitlock,Okafor,Brannigan,Tolliver,Mercer,Vance,Holloway,Ruiz,Pettway,Kessler,Dupree,Langford,Achebe,Sutter,Marlowe,Crowder,Yates,Fontaine,Beckwith,Sorrell,Nwosu,Haggerty,Pruitt,Delacroix,Stamps,Winslow,Tafoya,Ricks,Eubanks,Gallo,Hartsfield,Moseley,Quarles,Ingersoll,Bohannon,Salter,Trujillo'.split(',');
 const GAMES = [['BUF', 'KC', 51.5, -2.5, 25], ['DET', 'DAL', 50, 3, 16], ['CIN', 'BAL', 48.5, -3, 13], ['PHI', 'SF', 46.5, -1, 25], ['HOU', 'IND', 44, 4.5, 13], ['MIA', 'NYJ', 41, -3.5, 13], ['GB', 'CHI', 43.5, 1.5, 13], ['TB', 'ATL', 47, -2, 13]];

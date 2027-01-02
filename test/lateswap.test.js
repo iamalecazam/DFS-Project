@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { siteOf, presetsFor, slotTakes } from '../src/engine/rules.js';
 import { derive } from '../src/engine/stats.js';
 import { optimize } from '../src/engine/optimizer.js';
-import { sampleSlate } from '../src/engine/sample.js';
+import { sampleSlate } from './sample.js';
 import { lateSwap, easternNow, started, lineupsFromEntries, contestsIn } from '../src/engine/lateswap.js';
 import { importSlate, exportUpload, carryOver } from '../src/engine/csv.js';
 import { highs, count } from './helpers.js';

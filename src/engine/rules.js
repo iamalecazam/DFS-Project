@@ -27,8 +27,8 @@ const NBA = {
   },
 };
 export const SPORTS = {
-  nfl: { name: 'NFL', sites: SITES, pos: ['QB', 'RB', 'WR', 'TE', 'K', 'DST'], sample: 'Grant Kessler,QB,HOU,IND,6900,21.8,13' },
-  nba: { name: 'NBA', sites: NBA, pos: ['PG', 'SG', 'SF', 'PF', 'C'], sample: 'Grant Kessler,PG/SG,HOU,IND,6900,34.8,13' },
+  nfl: { name: 'NFL', sites: SITES, pos: ['QB', 'RB', 'WR', 'TE', 'K', 'DST'] },
+  nba: { name: 'NBA', sites: NBA, pos: ['PG', 'SG', 'SF', 'PF', 'C'] },
 };
 export const siteOf = (sport, siteKey) => (SPORTS[sport] ?? SPORTS.nfl).sites[siteKey];
 export const rosterSize = (site, type) => (type === 'showdown' ? site.showdown.size : site.classic.slots.length);

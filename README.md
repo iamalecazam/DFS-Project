@@ -26,7 +26,7 @@ The documents are written by a scheduled check that has a STAT-API key (a paid p
 
 Ownership can also come from a STAT-API contest ownership CSV (a full single game, or the free top 10 of a main slate), imported the same way after the slate is loaded. The app uses the contest in the file closest to your build (150-max, 25-max, single entry or cash), so import it again after switching. Projections are not changed. Its data is for personal use, so keep it out of this repository.
 
-The slate shown before you import anything is invented.
+Nothing is shown until you load a slate. The made-up players in `test/sample.js` are only for the tests.
 
 | | Cash | GPP |
 |---|---|---|

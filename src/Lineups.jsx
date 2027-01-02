@@ -62,7 +62,7 @@ function Health({ lineups, byId, pick, setPick }) {
   );
 }
 
-export default function Lineups({ lineups, byId, site, download, copy, sim, remove, noIds, sample, siteKey, late, entered, now }) {
+export default function Lineups({ lineups, byId, site, download, copy, sim, remove, noIds, siteKey, late, entered, now }) {
   const [sort, setSort] = useState('order');
   const res = new Map(sim?.lineups.map((r) => [r.key, r]));
   const key = SORT[sort][1];
@@ -77,7 +77,7 @@ export default function Lineups({ lineups, byId, site, download, copy, sim, remo
         {!entered && <button type="button" onClick={download}>{noIds ? 'Download names' : 'Download upload file'}</button>}
       </div>
       {late && <LateSwap {...late} now={now} />}
-      {noIds && <details className="msg bad"><summary>{site.name} will not accept this file yet</summary><p>{sample ? 'These lineups use the made-up sample players. Import a real slate first.' : `The lineups have names but no ${site.name} player IDs. Get the player list ${siteKey === 'fd' ? 'or the CSV template from the contest’s CSV Upload page' : 'from the contest page (Export to CSV)'}, then load it with Import slate. The IDs are added to the lineups below.`}</p></details>}
+      {noIds && <details className="msg bad"><summary>{site.name} will not accept this file yet</summary><p>{`The lineups have names but no ${site.name} player IDs. Get the player list ${siteKey === 'fd' ? 'or the CSV template from the contest’s CSV Upload page' : 'from the contest page (Export to CSV)'}, then load it with Import slate. The IDs are added to the lineups below.`}</p></details>}
       <Health {...{ lineups, byId, pick, setPick }} />
       {pick && <p className="msg">Showing only lineups with {byId.get(pick).name}.<button type="button" className="quiet" onClick={() => setPick(null)}>Show all</button></p>}
       <div className="cards">{list.filter(({ l }) => !pick || l.ids.includes(pick)).map(({ l, i, r }) => (
