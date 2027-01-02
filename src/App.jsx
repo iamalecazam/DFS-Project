@@ -378,7 +378,7 @@ export default function App() {
           </nav>
           {msg && <p className={msg.bad ? 'msg bad' : 'msg'} role={msg.bad ? 'alert' : 'status'}>{msg.text}<button type="button" aria-label="Dismiss" onClick={() => setMsg(null)}>×</button></p>}
           {tab === 'players' && listed && slate.manual && <p className="msg part"><span>This slate uses projections you imported.</span><button type="button" onClick={automatic}>Use STAT-API</button></p>}
-          {tab === 'players' && fed && <p className="fit">Projections from STAT-API, {clockOf(slate.asOf)}. Ownership is for {slate.own?.[ownFrom(slate.own, goal)] ?? 'this contest type'}.</p>}
+          {tab === 'players' && fed && <p className="fit">Projections from STAT-API, {clockOf(slate.asOf)}. Ownership is for {slate.own?.[ownFrom(slate.own, goal)] ?? 'this contest type'}.{players.some((p) => p.use) && ` Green and red numbers by a player are the change from his usual ${nba ? 'minutes and usage' : 'touches'}.`}</p>}
           {averages && <p className="msg avgs"><span><b>These are season averages, not projections for today.</b> Players with a new role are rated far too low. Import today&apos;s projections before you build.</span><button type="button" onClick={choose}>Import</button></p>}
           {hit > 0 && <div className="msg bad fix" role="alert"><p>{gone.length === 1 ? <><b>{gone[0][0].name}</b> is {/^D/.test(gone[0][0].status) ? 'doubtful' : 'out'} and is in {hit} of your {lineups.length} lineups.</> : <><b>Out:</b> {gone.map(([p, n]) => `${p.name} (${n})`).join(', ')}</>}</p>
             {!!soon.length && <p className="plain">Also raises {listNames(soon.map((r) => `${r.name} (${r.q.proj.toFixed(1)} to ${r.to.toFixed(1)})`))}, who should gain {nba ? 'minutes' : 'work'}.</p>}

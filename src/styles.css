@@ -106,3 +106,4 @@ footer{padding:16px;border-top:1px solid var(--line)}
 .msg.fix{display:block;padding:10px 12px;margin-bottom:10px}.fix p{margin:0 0 10px}.msg.fix .build{width:100%;max-width:420px;min-height:44px}.late .ask{flex:1 0 100%}
 .slates h3,dialog>h3{margin:14px 0 6px;padding:0;font-size:15px}.slates button{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;min-height:48px;margin-bottom:6px;padding:8px 12px;text-align:left}.slates button span{color:var(--dim);font-size:14px;text-align:right}.slates [aria-current]{border-color:var(--link)}.slates details{margin-top:4px}.slates summary{min-height:36px;display:flex;align-items:center;cursor:pointer}
 dialog details>div{display:flex;gap:8px;margin-top:14px}
+.work{display:flex!important;flex-wrap:wrap;gap:0 8px}.work>span{white-space:nowrap}.work b{font-weight:600}

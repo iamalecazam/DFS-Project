@@ -26,6 +26,8 @@ The documents are written by a scheduled check that has a STAT-API key (a paid p
 
 Ownership can also come from a STAT-API contest ownership CSV (a full single game, or the free top 10 of a main slate), imported the same way after the slate is loaded. The app uses the contest in the file closest to your build (150-max, 25-max, single entry or cash), so import it again after switching. Projections are not changed. Its data is for personal use, so keep it out of this repository.
 
+When a slate loads by itself, each player shows his expected minutes and usage (NBA) or snap share and touches (NFL). A green or red number beside them is the change from his usual, shown only when it is big. **All stats** has the same numbers as columns you can sort.
+
 Nothing is shown until you load a slate. The made-up players in `test/sample.js` are only for the tests.
 
 | | Cash | GPP |

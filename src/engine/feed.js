@@ -1,6 +1,7 @@
 // Slates from STAT-API. A scheduled check saves them in the app's own private database, one document per FanDuel slate.
 // Each player is [id, name, positions, team, salary, injury status, injury, season average, projection, floor, ceiling, ...ownership],
-// with one ownership number per contest in `own` (two in a single game: total and MVP).
+// with one ownership number per contest in `own` (two in a single game: total and MVP). `use` holds each player's expected work by ID:
+// [minutes, usage, usual minutes, usual usage] in basketball, [snap share, touches, nothing, usual touches] in football.
 import { OUT, teamKey } from './csv.js';
 import { SPORTS } from './rules.js';
 import { applyTimes } from './news.js';
@@ -29,7 +30,7 @@ export function applyFeed(players, doc, first = false, now = easternNow()) {
   return applyTimes(players, doc.games).map((p) => {
     const r = at.get(p.id);
     if (!r || (!first && started(p, now))) return p;
-    const [, , , team, , code, , avg, proj, floor, ceil, ...own] = r, v = { avg: avg ?? p.avg, feed: code };
+    const [, , , team, , code, , avg, proj, floor, ceil, ...own] = r, v = { avg: avg ?? p.avg, feed: code, use: doc.use?.[p.id] };
     if (implied(team)) Object.assign(v, { implied: implied(team), total: doc.teams[team][1] ?? +(implied(team) + (implied(foe.get(team)) ?? implied(team))).toFixed(1) });
     if (code !== (p.feed ?? '') || first) {
       if (OUT.has(code)) Object.assign(v, { status: code, out: true, lock: false, newsOut: false });
@@ -53,4 +54,13 @@ export function pickOwn(players, goal) {
     const v = p.own == null ? p.owns?.[k] : undefined;
     return v === undefined ? p : Array.isArray(v) ? { ...p, own: v[0], mvp: v[1] } : { ...p, own: v };
   }) : players;
+}
+
+// A player's expected work, as [text, change from his usual] pairs. Small changes read 0. Quarterbacks' snaps say nothing, so they have none.
+export function workOf(p, sport) {
+  const [a, b, usualA, usualB] = p.use ?? [], nba = sport === 'nba';
+  if (a == null || (!nba && b == null) || !(p.proj > 0)) return [];
+  const gap = (now, usual, big) => (now == null || usual == null || Math.abs(now - usual) < big ? 0 : Math.round(now - usual));
+  return nba ? [[`${Math.round(a)} min`, gap(a, usualA, 5)], ...(b == null ? [] : [[`${Math.round(b)}% usage`, gap(b, usualB, 5)]])]
+    : [[`${Math.round(a)}% snaps`, 0], [`${Math.round(b)} touches`, gap(b, usualB, 4)]];
 }

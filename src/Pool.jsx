@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { importProjections } from './engine/csv.js';
 import { SPORTS, posOf, posText } from './engine/rules.js';
+import { workOf } from './engine/feed.js';
 import { f1, money, signed } from './lib.js';
 
 const Num = ({ value, label, onSave, placeholder, max }) => (
@@ -13,6 +14,10 @@ const COL = {
   implied: num('Team total', "Points the betting lines imply for the player's team", (p) => p.implied ?? 0, (v) => (v ? f1(v) : '–')),
   value: num('Value', 'Points per $1,000', (p) => p.value, (v) => v.toFixed(2)),
   floor: num('Floor', '15th percentile score', (p) => p.floorV), ceil: num('Ceiling', '85th percentile score', (p) => p.ceilV),
+  min: num('Minutes', 'Expected minutes', (p) => p.use?.[0] ?? 0, (v) => (v ? v.toFixed(0) : '–')), usage: num('Usage', "Share of the team's plays he is expected to finish while on the court", (p) => p.use?.[1] ?? 0, (v) => (v ? `${v.toFixed(0)}%` : '–')),
+  dmin: num('Min vs usual', 'Expected minutes, minus his average over his last 10 team games', (p) => (p.use?.[2] == null ? 0 : p.use[0] - p.use[2]), (v) => signed(v)),
+  snaps: num('Snaps', "Share of the team's offensive plays he is expected to be on the field for", (p) => p.use?.[0] ?? 0, (v) => (v ? `${v.toFixed(0)}%` : '–')), touches: num('Touches', 'Expected carries plus catches', (p) => p.use?.[1] ?? 0, (v) => (v ? f1(v) : '–')),
+  dtch: num('Touches vs usual', 'Expected touches, minus his season average', (p) => (p.use?.[3] == null || p.use[1] == null ? 0 : p.use[1] - p.use[3]), (v) => signed(v)),
   boom: num('Boom', 'Chance of a slate-winning score for the salary (NFL: 4x on DraftKings, 3x on FanDuel. NBA: 6x)', (p) => p.boom, (v) => `${v.toFixed(0)}%`),
   bust: num('Bust', 'Chance of a poor score for the salary (NFL: under 2x on DraftKings, 1.5x on FanDuel. NBA: under 4x)', (p) => p.bust, (v) => `${v.toFixed(0)}%`),
   lev: num('Leverage', 'Deserved ownership based on boom chance, minus projected ownership', (p) => p.lev, (v) => signed(v)),
@@ -24,7 +29,7 @@ export default function Pool({ sport, players, mode, type, patchPlayer, setPlaye
   const [pos, setPos] = useState('All'), [q, setQ] = useState(''), [game, setGame] = useState('');
   const [sort, setSort] = useState(['proj', -1]), [all, setAll] = useState(false), [note, setNote] = useState(''), [full, setFull] = useState(false);
   const dlg = useRef(null), area = useRef(null);
-  const cash = mode === 'cash', lines = players.some((p) => p.implied) ? ['implied'] : [];
+  const cash = mode === 'cash', lines = [...(players.some((p) => p.use) ? (sport === 'nba' ? ['min', 'usage', 'dmin'] : ['snaps', 'touches', 'dtch']) : []), ...(players.some((p) => p.implied) ? ['implied'] : [])];
   const extra = full ? [...lines, ...(cash ? ['value', 'floor', 'bust'] : ['value', 'ceil', 'boom', 'lev'])] : cash ? ['value', 'floor'] : ['value'], form = players.some((p) => p.alts);
   const games = useMemo(() => [...new Set(players.map((p) => p.game))], [players]);
   const poss = ['All', ...SPORTS[sport].pos.filter((x) => players.some((p) => posOf(p).includes(x))), ...(type === 'classic' && sport === 'nfl' ? ['FLEX'] : [])];
@@ -70,7 +75,7 @@ export default function Pool({ sport, players, mode, type, patchPlayer, setPlaye
                 <button type="button" aria-pressed={!!p.lock} aria-label={`Lock ${p.name}`} title="Lock into every lineup" onClick={() => patchPlayer(p.id, { lock: !p.lock, out: false })}><svg viewBox="0 0 16 16"><path d="M5 7V5a3 3 0 0 1 6 0v2M3.5 7h9v6.5h-9z" /></svg></button>
                 <button type="button" aria-pressed={!!p.out} aria-label={`Exclude ${p.name}`} title="Exclude from every lineup" onClick={() => patchPlayer(p.id, { out: !p.out, lock: false })}><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" /></svg></button>
               </td>
-              <td className="name"><b>{p.name}</b>{p.status && <em>{p.status}</em>}<span><i className={p.pos}>{posText(p)}</i> {p.team} {p.game.startsWith(`${p.team}@`) ? '@' : 'vs'} {p.opp}</span></td>
+              <td className="name"><b>{p.name}</b>{p.status && <em>{p.status}</em>}<span><i className={p.pos}>{posText(p)}</i> {p.team} {p.game.startsWith(`${p.team}@`) ? '@' : 'vs'} {p.opp}</span><Work w={workOf(p, sport)} /></td>
               <td>{money(p.salary)}</td>
               <td><Num label={`Projection for ${p.name}`} value={p.proj} onSave={(v) => patchPlayer(p.id, { proj: v ?? 0, floor: null, ceil: null, boost: null, fixed: true })} /></td>
               {extra.map((k) => <td key={k} className={k === 'lev' ? (p.lev > 2 ? 'up' : p.lev < -2 ? 'down' : '') : k}>{COL[k].show(COL[k].get(p))}</td>)}
@@ -97,3 +102,4 @@ export default function Pool({ sport, players, mode, type, patchPlayer, setPlaye
   );
 }
 const Th = ({ render }) => render();
+const Work = ({ w }) => w.length > 0 && <span className="work">{w.map(([t, d]) => <span key={t}>{t}{d !== 0 && <b className={d > 0 ? 'up' : 'down'} title="Change from his usual"> {signed(d)}</b>}</span>)}</span>;
