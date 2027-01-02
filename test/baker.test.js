@@ -54,3 +54,13 @@ test('NBA total ownership is only limited once real ownership is imported', () =
   assert.equal(limit(raw), 0);
   assert.ok(limit(raw.map((p) => (top.includes(p.id) ? { ...p, own: 25 } : p))) > 0);
 });
+
+test('rules that cannot hold are ruled out once, not again for every lineup', async () => {
+  const site = siteOf('nfl', 'fd'), players = derive(sampleSlate('fd', 'classic', 'nfl').map((p) => ({ ...p, own: p.pos === 'DST' ? 5 : 40 })), site, 'classic'); // nobody else is low-owned
+  let solves = 0, no = 0;
+  const counted = { solve: (...a) => { const r = highs.solve(...a); solves++; no += r.Status === 'Infeasible'; return r; } };
+  const { lineups, notes } = await optimize({ highs: counted, site, type: 'classic', players, s: { ...presetsFor('gpp', 'classic', 'nfl').mid, count: 10, baker: true } });
+  assert.equal(lineups.length, 10);
+  assert.match(notes.join(' '), /10 of 10 lineups could not meet every Sharp mode rule/);
+  assert.ok(no <= 4, `${no} impossible solves for 10 lineups (${solves} solves in all)`);
+});

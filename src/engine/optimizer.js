@@ -188,17 +188,19 @@ export async function optimize({ highs, site, type, players, s: chosen, onProgre
   const size = rosterSize(site, type);
   const tooClose = (ids, l) => l.ids.filter((id) => ids.has(id)).length > size - s.uniques;
   // Add "differs from lineup N" rows only once a solution breaks them. Same optimum, much smaller models.
+  // After a few tries add them all: tight rules can otherwise run through the earlier lineups one by one.
   const solve = (ctx) => {
     const prev = [];
-    for (;;) {
+    for (let tries = 1; ; tries++) {
       const got = solveOnce(highs, { site, type, pool, s, ...ctx, prev });
       if (!got || ctx.skip?.has('unique')) return got;
       const ids = new Set(got.picks.map((p) => p.id)), hit = lineups.filter((l) => !prev.includes(l) && tooClose(ids, l));
       if (!hit.length) return got;
-      prev.push(...hit);
+      prev.push(...(tries < 4 ? hit : lineups.filter((l) => !prev.includes(l))));
     }
   };
 
+  let drops = 0; // Sharp mode rules already found impossible. Limits only get tighter from one lineup to the next, so they stay dropped.
   for (let k = 0; k < n; k++) {
     const z = model.draw();
     const scores = base.map((b, i) => b + (s.variance / 100) * pool[i].sd * z[i]);
@@ -211,11 +213,11 @@ export async function optimize({ highs, site, type, players, s: chosen, onProgre
       if ((used.get(p.id) ?? 0) < Math.floor((minOf(p) * (k + 1)) / n)) paced.add(p.id);
     });
     const ctx = { scores, blocked, baker }, all = new Set([...due, ...paced]);
-    let got = solve({ ...ctx, forced: all });
-    if (!got && baker) for (let d = 1; !got && d <= BAKER_DROPS.length; d++) {
+    let got = drops ? null : solve({ ...ctx, forced: all });
+    if (!got && baker) for (let d = Math.max(1, drops); !got && d <= BAKER_DROPS.length; d++) {
       ctx.skip = new Set(BAKER_DROPS.slice(0, d).map(([key]) => key));
       got = solve({ ...ctx, forced: all });
-      if (got) bent.set(d, (bent.get(d) ?? 0) + 1);
+      if (got) { bent.set(d, (bent.get(d) ?? 0) + 1); if (!all.size) drops = d; }
     }
     if (!got && paced.size) got = solve({ ...ctx, forced: due });
     if (!got && due.size) got = solve({ ...ctx, forced: new Set() });
