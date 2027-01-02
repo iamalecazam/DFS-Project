@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { SPORTS, siteOf, presetsFor, retune } from './engine/rules.js';
 import { derive } from './engine/stats.js';
 import { sampleSlate } from './engine/sample.js';
-import { nameKey, teamKey, importSlate, importProjections, readOwnership, applyOwnership, onlyAverages, coversGame, sameSlate, carryOver, withIds, uploadName, exportUpload } from './engine/csv.js';
+import { nameKey, teamKey, importSlate, readUpload, importProjections, readOwnership, applyOwnership, onlyAverages, coversGame, sameSlate, carryOver, withIds, uploadName, exportUpload } from './engine/csv.js';
 import { easternNow, hasTime, started, lineupsFromEntries, contestsIn, mostEntries, fillEntries, reviewEntries, usage, whyNoSwaps, listNames, lineupCounts } from './engine/lateswap.js';
 import { bookmark } from './bookmarklet.js';
 import { applyNews, applyTimes, autoRaises, cuts, raiseBy, isFresh, starBoosts, thisWeek } from './engine/news.js';
@@ -183,11 +183,31 @@ export default function App() {
     return true;
   };
 
+  // A finished upload file, from this app or anywhere else. It has no player list, so it goes onto the loaded slate its players belong to.
+  const takeUpload = (text) => {
+    const f = readUpload(text);
+    if (!f) return false;
+    const load = (k) => { const nbaKey = k.startsWith('nba-'), x = siteOf(nbaKey ? 'nba' : 'nfl', k.includes('dk-') ? 'dk' : 'fd'), t = k.endsWith('showdown') ? 'showdown' : 'classic'; return lineupsFromEntries(f.entries, derive(st.slates[k].players, x, t), x, t); };
+    const hit = [...new Set([slateKey, ...Object.keys(st.slates)])].filter((k) => st.slates[k]?.name && !st.slates[k].noIds).map((k) => ({ k, mine: load(k) })).find((x) => x.mine.length >= f.entries.length / 2);
+    if (!hit) { const x = ready(f.entries[0].ids[0].split('-')[0]); throw new Error(`These lineups are for ${x ? slateName(x) : 'a slate that is not loaded'}. ${x ? 'Tap that slate above' : 'Load that slate'} first, then choose this file again. Nothing was changed.`); }
+    const { k, mine } = hit, hoop = k.startsWith('nba-'), lines = f.entered ? mine : mine.map(({ entry, ...l }) => l);
+    const rk = `${hoop ? 'nba-' : ''}classic-gpp`, big = f.entered && mode === 'gpp' && k.endsWith('classic') && mostEntries(mine) > 25, mass = presetsFor('gpp', 'classic', hoop ? 'nba' : 'nfl', st.tuned?.[hoop ? 'nba' : 'nfl']).mass;
+    set((o) => ({
+      sport: hoop ? 'nba' : 'nfl', siteKey: k.includes('dk-') ? 'dk' : 'fd', type: k.endsWith('showdown') ? 'showdown' : 'classic',
+      builds: { ...o.builds, [`${k}-${mode}`]: { lineups: lines } }, ...(f.entered ? { slates: { ...o.slates, [k]: { ...o.slates[k], entries: { mode, list: f.entries } } } } : {}),
+      ...(big && o.settings[rk]?.label !== mass.label ? { settings: { ...o.settings, [rk]: { ...mass, baker: !!o.settings[rk]?.baker } } } : {}),
+    }));
+    setTab('exposure');
+    const short = f.entries.length - mine.length;
+    setMsg({ text: `Showing the ${mine.length} lineups in this file.${short ? ` ${short} more could not be read.` : ''} ${f.entered ? `The app now treats them as your live entries, so upload this file to ${k.includes('dk-') ? 'DraftKings' : 'FanDuel'} too if you have not yet.` : ''}`.trim(), bad: short > 0 });
+    return true;
+  };
+
   const leftOut = (names) => (names.length ? ` The file leaves out ${names.slice(0, 4).join(', ')}${names.length > 4 ? ` and ${names.length - 4} more` : ''}, so ${names.length > 1 ? 'they are' : 'that player is'} now projected at 0.` : '');
   // Returns true once a slate (or fresh projections for the loaded one) is in place.
   const loadSlate = (text, label) => {
     try {
-      if (takeOwnership(text)) return true;
+      if (takeOwnership(text) || takeUpload(text)) return true;
       const r = importSlate(text), key = `${prefix(r.sport)}${r.site}-${r.type}`, siteName = siteOf(r.sport, r.site).name, old = st.slates[key];
       if (r.noIds && r.type === 'classic' && type === 'showdown' && slate?.name && r.sport === sport && r.site === siteKey && coversGame(r.players, slate.players)) {
         const m = importProjections(text, slate.players), few = m.matched < slate.players.length / 3;
@@ -333,7 +353,7 @@ export default function App() {
         {some ? <Slates {...{ lists, now, current: number, open: openSlate, entered: (x) => { const k = `${prefix(x.sport)}fd-${x.type}`, cur = st.slates[k]; return slateNo(cur?.players) !== x.slate && ['gpp', 'cash'].some((m) => st.builds[`${k}-${m}`]?.lineups.some((l) => l.entry)) && cur.players.some((q) => !started(q, now)); } }} />
           : <p>Use an NFL or NBA projections file from <a href={`https://www.dailyfantasyfuel.com/${sport}/projections/`}>Daily Fantasy Fuel</a>, or the player list from a DraftKings or FanDuel contest page. To change lineups you already entered, use the file from Edit Entries on DraftKings or CSV Edit on FanDuel.</p>}
         {some && <h3>Change lineups you already entered</h3>}
-        {some && <p>Choose the file from CSV Edit on FanDuel. Projections are added for you.</p>}
+        {some && <p>Choose the file from CSV Edit on FanDuel, or an upload file to see its lineups and exposure.</p>}
         <button type="button" className={some ? '' : 'build'} onClick={() => file.current.click()}>{some ? 'Choose CSV Edit file' : 'Choose a CSV file'}</button>
         <input ref={file} id="salary-file" type="file" accept=".csv,.txt,text/csv,text/plain" hidden onChange={async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) take(await f.text(), f.name); }} />
         <Fold on={some}>

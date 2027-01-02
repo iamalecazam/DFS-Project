@@ -34,6 +34,7 @@ function startOf(info) { // "KC@BUF 09/13/2026 01:00PM ET"
 // The entries files (DraftKings' Edit Entries, FanDuel's CSV Edit) have your lineups on the left and the player list on the right.
 // DraftKings writes "Name (ID)", plus "(LOCKED)" once a game has started. FanDuel writes "ID:Name" or just the ID.
 const SLOT = /^((?:MVP|CPT)\b.*|ANY ?FLEX|QB|RB|WR|TE|FLEX|DST|DEF|D|PG|SG|SF|PF|C|G|F|UTIL|G\/F|F\/C|PG\/SG|SF\/PF)$/i;
+const cellId = (c) => c.match(/\((\d+)\)/)?.[1] ?? c.trim().match(/^\d+-\d+/)?.[0] ?? '';
 function readEntries(rows) {
   const h = rows.findIndex((r) => r.some((c) => /^entry[ _]?id$/i.test(c.trim())));
   if (h < 0) return [];
@@ -43,8 +44,19 @@ function readEntries(rows) {
   while (to < head.length && SLOT.test(head[to])) to++;
   return rows.slice(h + 1).filter((r) => /^\d[\d-]*$/.test((r[at] ?? '').trim())).map((r) => {
     const cells = r.slice(from, to);
-    return { info: r.slice(0, from), head: head.slice(0, to), cells, ids: cells.map((c) => c.match(/\((\d+)\)/)?.[1] ?? c.trim().match(/^\d+-\d+/)?.[0] ?? '') };
+    return { info: r.slice(0, from), head: head.slice(0, to), cells, ids: cells.map(cellId) };
   }).filter((e) => e.ids.length && e.ids.every(Boolean));
+}
+
+// A file made for uploading: lineups only, with no player list. Null when the text is something else.
+export function readUpload(text) {
+  const rows = parseCsv(text), head = (rows[0] ?? []).map((c) => c.trim());
+  if (rows.some((r) => r.includes('Salary'))) return null;
+  const entries = readEntries(rows);
+  if (entries.length) return { entries, entered: true };
+  if (head.length < 5 || !head.every((c) => SLOT.test(c))) return null;
+  const plain = rows.slice(1).map((cells) => ({ info: [], head, cells, ids: cells.map(cellId) })).filter((e) => e.ids.length === head.length && e.ids.every(Boolean));
+  return plain.length ? { entries: plain, entered: false } : null;
 }
 
 export function importSalaries(text) {
